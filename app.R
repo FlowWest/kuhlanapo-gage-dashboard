@@ -20,7 +20,7 @@ INTERACTIVE <- TRUE
 
 # refresh cache if >24 hours old or if it's passed 8 AM on a new day
 CACHE_TTL <- 24 * 60 * 60
-FORCE_REFRESH_TIME_PT <- hm("08:00")
+FORCE_REFRESH_TIME_PT <- "08:00"  # wall-clock time in America/Los_Angeles (DST-aware)
 
 # No future plan is set, so cache refreshes run sequentially in the main
 # process. plan(multisession) was tried, but on the 1 GB "large" shinyapps.io
@@ -99,10 +99,11 @@ downsample_for_plot <- function(df, max_points = 3000) {
 
 message(
   sprintf(
-    "[cache:init] dir=%s | ttl=%s sec (%.1f hrs) | forced_refresh=07:30 PT",
+    "[cache:init] dir=%s | ttl=%s sec (%.1f hrs) | forced_refresh=%s PT",
     normalizePath(cache_dir_hydrovu, winslash = "/", mustWork = FALSE),
     CACHE_TTL,
-    CACHE_TTL / 3600
+    CACHE_TTL / 3600,
+    FORCE_REFRESH_TIME_PT
   )
 )
 
@@ -180,8 +181,10 @@ cache_is_stale <- function(cache_data_file) {
   ttl_stale <- age_sec > CACHE_TTL
   
   # Forced daily refresh boundary
-  today_refresh_time <- as.POSIXct(
-    paste(Sys.Date(), FORCE_REFRESH_TIME_PT),
+  # (08:00 on today's Los Angeles calendar date -- not the server's, which is
+  # UTC on shinyapps.io -- parsed in that zone so it tracks PST/PDT)
+  today_refresh_time <- lubridate::ymd_hm(
+    paste(as.Date(now_pt, tz = "America/Los_Angeles"), FORCE_REFRESH_TIME_PT),
     tz = "America/Los_Angeles"
   )
   
@@ -784,7 +787,7 @@ server <- function(input, output, session) {
     
     if((file.exists(here::here("data/gage_data.rds"))) && FORCE_LOCAL) {
       message("FORCE_LOCAL is on; using data/gage_data.rds locally")
-      return(standardize_hydrovu_cols(readRDS(here::here("data/gage_data.rds"))))
+      return(prep_hydrovu(readRDS(here::here("data/gage_data.rds"))))
     }
 
     if (!file.exists(cache_data_file_hydrovu)) {
@@ -792,18 +795,18 @@ server <- function(input, output, session) {
       download.file(rds_url_hydrovu, cache_data_file_hydrovu, mode = "wb", quiet = TRUE)
     }
     
-    df <- standardize_hydrovu_cols(read_cached_data(cache_data_file_hydrovu))
+    df <- prep_hydrovu(read_cached_data(cache_data_file_hydrovu))
 
     if (cache_is_stale(cache_data_file_hydrovu)) {
       message("[cache:decision] cache is stale → triggering async refresh")
       refresh_cache_async(cache_data_file_hydrovu, cache_lock_file_hydrovu, rds_url_hydrovu,
                           key_cols = c("name", "timestamp", "parameter_name"),
-                          prep = standardize_hydrovu_cols)
+                          prep = prep_hydrovu)
     } else {
       message("[cache:decision] cache is fresh → no refresh")
     }
     
-    df |> glimpse()
+    df
   })
   
   ll_data <- reactive({
@@ -878,12 +881,16 @@ server <- function(input, output, session) {
       if (cache_is_stale(cache_data_file_hydrovu)) invisible(ts_data())
       return(hit)
     }
-    ts <- ts_data()
+    t0 <- Sys.time()
+    lap <- function(what) message(sprintf("[perf] %-18s %5.1fs", what, as.numeric(difftime(Sys.time(), t0, units = "secs"))))
+    ts <- ts_data(); lap("ts_data()")
+    ll <- ll_data(); lap("ll_data()")
     bundle <- list(
-      df = build_df_pivot(ts, ll_data(), smooth = url_smooth()),
+      df = build_df_pivot(ts, ll, smooth = url_smooth()),
       max_ts = max(ts$timestamp, na.rm = TRUE)
     )
-    rm(ts); gc()
+    lap("build_df_pivot()")
+    rm(ts); gc(); lap("gc()")
     old <- setdiff(ls(pivot_cache), key)
     if (length(old) > 1) rm(list = head(old[order(old)], length(old) - 1), envir = pivot_cache)
     assign(key, bundle, envir = pivot_cache)
