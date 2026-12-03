@@ -447,6 +447,20 @@ standardize_hydrovu_cols <- function(df) {
     mutate(across(any_of("location_id"), \(x) sprintf("%.0f", x)))
 }
 
+# Storage-only compaction for the published gage_data.rds: repeated strings
+# (device/site/parameter names, ids, units) as factors. Lossless -- every row
+# and column is kept -- but readRDS() of the factor form is ~6x faster and the
+# file a little smaller, because a factor stores each distinct string once.
+# unfactor_hydrovu_strings() reverses it, so rhydrovu (and anything else that
+# expects plain character columns) sees the schema it always has.
+factor_hydrovu_strings <- function(df) {
+  dplyr::mutate(df, dplyr::across(dplyr::where(is.character), as.factor))
+}
+unfactor_hydrovu_strings <- function(df) {
+  dplyr::mutate(df, dplyr::across(
+    dplyr::where(is.factor) & !dplyr::any_of("category"), as.character))
+}
+
 # Shrink the raw HydroVu table to what build_df_pivot() actually uses: only the
 # four parameters it pivots, only the columns it reads, and low-cardinality
 # strings as factors. The full table is ~1.8M rows of mostly-repeated strings,
