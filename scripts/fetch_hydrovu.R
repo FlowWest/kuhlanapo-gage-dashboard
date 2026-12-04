@@ -27,7 +27,9 @@ UPDATE_PIEZOMETERS <- FALSE
 
 existing_data <- if (file.exists(DATA_FILE) && !START_FRESH) {
   message("Loading existing dataset.")
-  readRDS(DATA_FILE)
+  # stored with strings as factors (see factor_hydrovu_strings); hand rhydrovu
+  # plain character columns
+  unfactor_hydrovu_strings(readRDS(DATA_FILE))
 } else {
   message("No existing dataset loaded.")
   NULL
@@ -62,6 +64,7 @@ combined <- hv_append(existing_data, new_data) |>
   arrange(name, timestamp)
 
 dir.create("data", showWarnings = FALSE)
-saveRDS(combined, DATA_FILE)
+# strings as factors: lossless, and ~6x faster for the dashboard to read
+saveRDS(factor_hydrovu_strings(combined), DATA_FILE)
 
 message("Saved ", nrow(combined), " total records.")

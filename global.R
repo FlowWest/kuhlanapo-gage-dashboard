@@ -447,6 +447,38 @@ standardize_hydrovu_cols <- function(df) {
     mutate(across(any_of("location_id"), \(x) sprintf("%.0f", x)))
 }
 
+# Storage-only compaction for the published gage_data.rds: repeated strings
+# (device/site/parameter names, ids, units) as factors. Lossless -- every row
+# and column is kept -- but readRDS() of the factor form is ~6x faster and the
+# file a little smaller, because a factor stores each distinct string once.
+# unfactor_hydrovu_strings() reverses it, so rhydrovu (and anything else that
+# expects plain character columns) sees the schema it always has.
+factor_hydrovu_strings <- function(df) {
+  dplyr::mutate(df, dplyr::across(dplyr::where(is.character), as.factor))
+}
+unfactor_hydrovu_strings <- function(df) {
+  dplyr::mutate(df, dplyr::across(
+    dplyr::where(is.factor) & !dplyr::any_of("category"), as.character))
+}
+
+# Shrink the raw HydroVu table to what build_df_pivot() actually uses: only the
+# four parameters it pivots, only the columns it reads, and low-cardinality
+# strings as factors. The full table is ~1.8M rows of mostly-repeated strings,
+# which made readRDS() (~8 s), the refresh merge/save (~15 s) and memory (~250 MB
+# vs ~65 MB) the dominant load costs; the pivoted output is identical.
+# Idempotent, so it is safe on an already-slimmed (or old-schema) table.
+slim_hydrovu <- function(df) {
+  if (is.null(df)) return(df)
+  df |>
+    filter(parameter_name %in% c("Depth", "Temperature", "Baro", "Pressure")) |>
+    select(name, code, site, type, category, parameter_name, timestamp, value) |>
+    mutate(across(c(name, code, site, type, parameter_name), as.factor))
+}
+
+# standardize_hydrovu_cols() then slim_hydrovu(): the one prep applied to the
+# raw table both when reading the cache and when merging in an upstream refresh.
+prep_hydrovu <- function(df) slim_hydrovu(standardize_hydrovu_cols(df))
+
 # Build the cleaned, pivoted gage/piezometer time series used by both app.R
 # and data-raw/report_figures.Rmd. Keeping this in one place means the two
 # can never drift out of sync the way the piezometer depth cleaning did.
