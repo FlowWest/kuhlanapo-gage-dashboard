@@ -298,6 +298,10 @@ ui <- bslib::page_fluid(
   theme = bslib::bs_theme(version = 5),
   title = "KuhlaʼNapo Gage Dashboard",
 
+  # Spinner overlay on recalculating outputs + a page-level busy pulse
+  # (shiny >= 1.10.0; a no-op on older versions).
+  if ("useBusyIndicators" %in% getNamespaceExports("shiny")) shiny::useBusyIndicators(),
+
   tags$style(HTML("
   html, body {
     height: 100%;
@@ -334,6 +338,13 @@ ui <- bslib::page_fluid(
     flex: 1 1 auto;
     min-height: 0;
     height: 100%;
+  }
+  /* A plotly output is inline visibility:hidden until its first draw, and the
+     busy spinner is its ::after, so it inherited 'hidden' -- no spinner in the
+     gap between the toolbar appearing and the first plot. A child may override
+     inherited visibility, so force the spinner itself visible. */
+  #combined_plot.recalculating::after {
+    visibility: visible;
   }
   .flow-fullwidth > * {
     width: auto !important;
