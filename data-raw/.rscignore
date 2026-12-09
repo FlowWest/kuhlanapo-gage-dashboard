@@ -1,2 +1,8 @@
 prep_idw_grid.R
 report_figures.Rmd
+prep_transect_profiles.R
+baseline_median5_20260812_merged_3ft_LCLT_clip.tfw
+baseline_median5_20260812_merged_3ft_LCLT_clip.tif
+baseline_median5_20260812_merged_3ft_LCLT_clip.tif.aux.xml
+baseline_median5_20260812_merged_3ft_LCLT_clip.tif.ovr
+baseline_median5_20260812_merged_3ft_LCLT_clip.tif.xml

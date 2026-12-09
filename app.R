@@ -343,8 +343,31 @@ ui <- bslib::page_fluid(
      busy spinner is its ::after, so it inherited 'hidden' -- no spinner in the
      gap between the toolbar appearing and the first plot. A child may override
      inherited visibility, so force the spinner itself visible. */
-  #combined_plot.recalculating::after {
+  #combined_plot.recalculating::after,
+  #xsec_plot.recalculating::after {
     visibility: visible;
+  }
+  /* snapshot time picker: slider with step buttons beside it */
+  .time-slider {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 10px;
+    width: 100%;
+    max-width: 900px;
+  }
+  .time-slider-input {
+    flex: 1 1 320px;
+    min-width: 0;
+    /* room for the end labels, which overhang the track */
+    padding: 0 40px;
+  }
+  .time-slider-input .form-group {
+    margin-bottom: 0;
+  }
+  .time-slider-steps {
+    flex: 0 0 auto;
+    flex-wrap: nowrap !important;
   }
   .flow-fullwidth > * {
     width: auto !important;
@@ -471,10 +494,12 @@ ui <- bslib::page_fluid(
   };
   $(document).on('shiny:connected', window.reportMobile);
   $(window).on('resize orientationchange', window.reportMobile);
-  // the Legend button only applies to the time series, not the piezo map
+  // the Legend button only applies to the time series, not the piezo map or
+  // the cross section
   $(document).on('shiny:inputchanged', function(e) {
     if (e.name === 'top_metric') {
-      $('.controls-wrap').toggleClass('has-series', e.value !== 'gw_contour');
+      $('.controls-wrap').toggleClass('has-series',
+                                      e.value !== 'gw_contour' && e.value !== 'xsec');
     }
   });
   ")),
@@ -503,7 +528,7 @@ ui <- bslib::page_fluid(
               uiOutput("top_metric_selector"),
 
               conditionalPanel(
-                condition = "input.top_metric == 'gw_depth_ft' || input.top_metric == 'gwe_ft_navd88'",
+                condition = "['gw_depth_ft', 'gwe_ft_navd88', 'xsec'].indexOf(input.top_metric) >= 0",
 
                 shinyWidgets::radioGroupButtons(
                   "transect_select",
@@ -519,12 +544,29 @@ ui <- bslib::page_fluid(
                 )
               ),
 
-              uiOutput("precip_toggle_selector"),
+              conditionalPanel(
+                condition = "input.top_metric != 'xsec'",
+                uiOutput("precip_toggle_selector")
+              ),
 
               conditionalPanel(
-                condition = "input.top_metric == 'gw_contour'",
-                uiOutput("gw_time_selector")
+                condition = "input.top_metric == 'xsec'",
+                tags$div(
+                  class = "form-group",
+                  tags$label(class = "control-label"),
+                  tags$div(
+                    class = "layer-toggle-row",
+                    bslib::input_switch("xsec_temp_color", "Color by Water Temp", value = FALSE)
+                  )
+                )
               )
+            ),
+
+            # time picker shared by the snapshot views (piezometer map and
+            # cross section)
+            conditionalPanel(
+              condition = "input.top_metric == 'gw_contour' || input.top_metric == 'xsec'",
+              time_slider_ui("snap_time")
             )
           )
         )
@@ -546,7 +588,11 @@ ui <- bslib::page_fluid(
         plotOutput("gw_contour_plot", height = "100%")
       ),
       conditionalPanel(
-        condition = "input.top_metric != 'gw_contour'",
+        condition = "input.top_metric == 'xsec'",
+        plotlyOutput("xsec_plot", height = "100%")
+      ),
+      conditionalPanel(
+        condition = "input.top_metric != 'gw_contour' && input.top_metric != 'xsec'",
         plotlyOutput("combined_plot", height = "100%")
       )
     )
@@ -700,7 +746,8 @@ server <- function(input, output, session) {
       piezo = c(
         "GW Elevation"  = "gwe_ft_navd88",
         "Depth to GW" = "gw_depth_ft",
-        "Piezo Map" = "gw_contour"
+        "Piezo Map" = "gw_contour",
+        "Cross Section" = "xsec"
       ),
       # default (no mode param): show both stage and piezo options together
       c(
@@ -708,7 +755,8 @@ server <- function(input, output, session) {
         "Water Surface" = "wse_ft_navd88",
         "GW Elevation"  = "gwe_ft_navd88",
         "Depth to GW" = "gw_depth_ft",
-        "Piezo Map" = "gw_contour"
+        "Piezo Map" = "gw_contour",
+        "Cross Section" = "xsec"
       )
     )
     
@@ -754,45 +802,41 @@ server <- function(input, output, session) {
         col   = "gwe_ft_navd88",
         label = "Groundwater Elevation (ft NAVD88)",
         fmt   = function(x) sprintf("%.2f", x)
-      )
+      ),
+
+      # snapshot views have no time series column
+      list(col = NULL)
     )
   })
   
-  # Slider for GW Contour time -- bounded by the actual available piezometer
-  # record (not the toolbar's date_range, since gw_contour_df() queries
-  # df_pivot() directly rather than filtered_df()), so it stays correct as
-  # new data comes in instead of the range being hardcoded and going stale.
-  output$gw_time_selector <- renderUI({
-    req(input$top_metric == "gw_contour")
-
-    piezo_df <- df_pivot() |> filter(category == "Piezometer")
-    piezo_range <- range(piezo_df$timestamp, na.rm = TRUE)
-    req(all(is.finite(piezo_range)))
-
-    # default to the latest time where every piezometer still has a
-    # reasonably recent reading, rather than the overall latest timestamp --
-    # individual trolls fall behind (maintenance, dead battery, etc.), and
-    # picking a time only a few of them have data for interpolates from an
-    # unrepresentative handful of sites (or nothing at all)
-    default_t0 <- piezo_df |>
-      filter(!is.na(gwe_ft_navd88)) |>
+  # Time picked for the snapshot views (piezometer map, cross section). The
+  # slider spans the piezometer record within the selected date range, so the
+  # date picker zooms it (a slider over the whole record moves about a day
+  # per pixel). It starts at the latest time every piezometer with data in
+  # that range still has a reading, rather than the overall latest timestamp
+  # -- individual trolls fall behind (maintenance, dead battery, etc.), and a
+  # time only a few of them cover interpolates from an unrepresentative
+  # handful of sites. A reading with no water level (a dry well) still
+  # counts, so a well that is dry for a while doesn't pin the start before it.
+  snap_df <- reactive({
+    df <- filtered_df()
+    df[df$category == "Piezometer", c("code", "timestamp")]
+  })
+  snap_bounds <- reactive({
+    df <- snap_df()
+    req(nrow(df) > 0)
+    range(df$timestamp)
+  })
+  snap_default <- reactive({
+    df <- snap_df()
+    req(nrow(df) > 0)
+    df |>
       summarise(latest = max(timestamp), .by = code) |>
       pull(latest) |>
       min()
-
-    sliderInput(
-      "gw_time",
-      "",
-      min = piezo_range[1],
-      max = piezo_range[2],
-      value = isolate(input$gw_time) %||% default_t0,
-      timeFormat = "%Y-%m-%d %H:%M",
-      step = 900, # 15 min steps
-      animate = FALSE,
-      ticks = FALSE,
-      width = "300px"
-    )
   })
+  # the piezometer map takes a moment to redraw, so play advances slower
+  snap_time <- time_slider_server("snap_time", snap_bounds, snap_default, play_ms = 1500)
   
   ts_data <- reactive({
     
@@ -1350,17 +1394,53 @@ server <- function(input, output, session) {
   
  })
   
+  # Cross sections at the selected time, one panel per transect (or just the
+  # selected one), with the lake level and the range over the selected dates
+  output$xsec_plot <- renderPlotly({
+    req(input$top_metric == "xsec")
+    t0 <- snap_time()
+    req(t0)
+    df <- filtered_df()
+    validate(need(nrow(df) > 0, "No data available for the selected date range."))
+
+    shown <- if (is.null(input$transect_select) || input$transect_select == "all") {
+      names(transects)
+    } else {
+      input$transect_select
+    }
+
+    env <- df |>
+      filter(category == "Piezometer", !is.na(gwe_ft_navd88)) |>
+      summarise(lo = min(gwe_ft_navd88), hi = max(gwe_ft_navd88), .by = code) |>
+      mutate(code = as.character(code))
+    piezo_temp <- df$water_temperature[df$category == "Piezometer"]
+
+    xsec_plot(
+      shown,
+      snap = xsec_snapshot(df, t0),
+      env = env,
+      color_by_temp = isTRUE(input$xsec_temp_color),
+      temp_range = range(piezo_temp, na.rm = TRUE),
+      mobile = is_mobile()
+    ) |>
+      layout(title = list(
+        text = paste0(format(with_tz(t0, "America/Los_Angeles"), "%b %d, %Y %H:%M %Z"),
+                      "<span style='font-size:11px;color:#666'>",
+                      "  ·  band: range over selected dates</span>"),
+        x = 0, xanchor = "left", y = 0.995, yanchor = "top", font = list(size = 13)))
+  })
+
   # Reactive: IDW interpolation at selected time
   gw_contour_df <- reactive({
     req(input$top_metric == "gw_contour")
-    req(input$gw_time)
+    req(snap_time())
     df <- df_pivot() |> 
       filter(category == "Piezometer") |> 
       transmute(code, timestamp, value = gwe_ft_navd88)
     req(nrow(df) > 0)
     
     # Call IDW function
-    out <- interpolate_idw_at_time(idw_obj, df, t0 = input$gw_time, return_matrix=F) 
+    out <- interpolate_idw_at_time(idw_obj, df, t0 = snap_time(), return_matrix=F) 
     
     idw_obj$grid |>
       mutate(value = as.numeric(out))
@@ -1411,7 +1491,7 @@ server <- function(input, output, session) {
   # The toolbar sits in a collapsed accordion on phones, and Shiny suspends
   # outputs that are hidden -- but the plots need these inputs to exist
   for (id in c("date_range_selector", "top_metric_selector",
-               "precip_toggle_selector", "gw_time_selector")) {
+               "precip_toggle_selector")) {
     outputOptions(output, id, suspendWhenHidden = FALSE)
   }
 

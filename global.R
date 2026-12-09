@@ -592,3 +592,464 @@ build_df_pivot <- function(ts_data, ll_data, smooth = FALSE) {
     select(-name, -gse_ft_navd88, -tdx_ft_navd88)
 }
 
+
+## TRANSECT CROSS SECTIONS =====================================================
+
+transects <- c(A = "Transect A", B = "Transect B", C = "Transect C")
+
+# Piezometers along each transect, in order from its start (the lake end for
+# A and B; C runs west from PZ-B2, which it shares with B)
+transect_sites <- tribble(
+  ~transect, ~code,
+  "A", "PZ-A1", "A", "PZ-A2", "A", "PZ-A3",
+  "B", "PZ-B1", "B", "PZ-B2", "B", "PZ-B3", "B", "PZ-B4",
+  "C", "PZ-B2", "C", "PZ-C1", "C", "PZ-C2", "C", "PZ-C3",
+) |>
+  mutate(transect_pos = row_number(), .by = transect)
+
+# Piezometer positions (ft, NAD83(2011) California State Plane Zone II,
+# EPSG:6418), as in data-raw/idw_precomputed.rds
+site_coords <- tribble(
+  ~code,   ~x_ft,        ~y_ft,
+  "PZ-A1", 6305747.537,  2136054.416,
+  "PZ-A2", 6305752.098,  2135253.469,
+  "PZ-A3", 6305753.814,  2134222.733,
+  "PZ-B1", 6304370.438,  2136760.471,
+  "PZ-B2", 6304397.927,  2136098.060,
+  "PZ-B3", 6304486.650,  2134937.161,
+  "PZ-B4", 6304506.063,  2134033.722,
+  "PZ-C1", 6303454.197,  2135989.477,
+  "PZ-C2", 6302945.446,  2135883.486,
+  "PZ-C3", 6302087.570,  2135668.835,
+)
+
+# Terrain profiles, one polyline per transect ordered from its start: columns
+# transect, x_ft, y_ft (same coordinates as site_coords), elev_ft_navd88 (see
+# data-raw/prep_transect_profiles.R). Where a transect has a profile, its
+# ground line comes from the profile, and each well's station is its position
+# along the profile line (projected onto the nearest point of it), measured
+# from the transect's first well, so the lakeward extension of the line sits
+# at negative stations. Without one, the ground line joins the surveyed well
+# ground surfaces, and stations are straight-line distances from the first well.
+transect_profile_file <- here::here("data", "transect_profiles.csv")
+transect_profiles <- if (file.exists(transect_profile_file)) {
+  readr::read_csv(transect_profile_file, show_col_types = FALSE) |>
+    mutate(station_ft = c(0, cumsum(sqrt(diff(x_ft)^2 + diff(y_ft)^2))),
+           .by = transect)
+} else {
+  NULL
+}
+
+# Station (distance along the polyline px, py) of the point on the polyline
+# nearest to each (x, y)
+polyline_station <- function(px, py, x, y) {
+  x0 <- head(px, -1); y0 <- head(py, -1)
+  dx <- diff(px); dy <- diff(py)
+  len2 <- pmax(dx^2 + dy^2, 1e-9)
+  cum <- c(0, cumsum(sqrt(dx^2 + dy^2)))
+  vapply(seq_along(x), function(k) {
+    t <- pmin(pmax(((x[k] - x0) * dx + (y[k] - y0) * dy) / len2, 0), 1)
+    i <- which.min((x0 + t * dx - x[k])^2 + (y0 + t * dy - y[k])^2)
+    cum[i] + t[i] * sqrt(len2[i])
+  }, numeric(1))
+}
+
+transect_profile <- function(tr) {
+  if (is.null(transect_profiles)) return(NULL)
+  prof <- transect_profiles[transect_profiles$transect == tr, ]
+  if (nrow(prof) > 1) prof else NULL
+}
+
+# One row per transect and well, with its station and its surveyed ground
+# surface and transducer elevations (latest survey values)
+xsec_sites <- transect_sites |>
+  inner_join(site_coords, by = join_by(code)) |>
+  left_join(sensors |> filter(type == "troll") |> select(code, name), by = join_by(code)) |>
+  left_join(piezo_meta |>
+              slice_max(effective_from, n = 1, by = name) |>
+              select(name, gse_ft_navd88, tdx_ft_navd88),
+            by = join_by(name)) |>
+  arrange(transect, transect_pos) |>
+  mutate(
+    # station of the first well along the profile line
+    profile_offset_ft = {
+      prof <- transect_profile(transect[1])
+      if (!is.null(prof)) polyline_station(prof$x_ft, prof$y_ft, x_ft[1], y_ft[1]) else 0
+    },
+    station_ft = {
+      prof <- transect_profile(transect[1])
+      if (!is.null(prof)) {
+        polyline_station(prof$x_ft, prof$y_ft, x_ft, y_ft) - profile_offset_ft
+      } else {
+        sqrt((x_ft - x_ft[1])^2 + (y_ft - y_ft[1])^2)
+      }
+    }, .by = transect) |>
+  select(-name)
+
+# Ground line per transect: the terrain profile where there is one, otherwise
+# the well ground surfaces
+transect_ground <- function(tr) {
+  prof <- transect_profile(tr)
+  if (!is.null(prof)) {
+    offset <- xsec_sites$profile_offset_ft[xsec_sites$transect == tr][1]
+    return(tibble(station_ft = prof$station_ft - offset, elev = prof$elev_ft_navd88,
+                  from_profile = TRUE))
+  }
+  xsec_sites |>
+    filter(transect == tr, !is.na(gse_ft_navd88)) |>
+    transmute(station_ft, elev = gse_ft_navd88, from_profile = FALSE)
+}
+
+# Reading nearest in time to t0 (within window_min) at each piezometer,
+# preferring readings that have a water level. A piezometer whose readings
+# near t0 all lack one is dry at the sensor (or its troll was out of the well).
+# The lake level is the reading nearest t0, as attribute "lake_level". It comes
+# from any row, not just the piezometers': lake_level is joined on exact
+# timestamps, and the lake gage's :00/:15/:30/:45 schedule rarely matches the
+# piezometers' own.
+xsec_snapshot <- function(df, t0, window_min = 30) {
+  near <- df |>
+    filter(timestamp >= t0 - window_min * 60, timestamp <= t0 + window_min * 60) |>
+    mutate(dt = abs(as.numeric(difftime(timestamp, t0, units = "mins"))))
+  lake <- near |> filter(!is.na(lake_level)) |> slice_min(dt, n = 1, with_ties = FALSE)
+  out <- near |>
+    filter(category == "Piezometer") |>
+    arrange(code, is.na(gwe_ft_navd88), dt) |>
+    slice_head(n = 1, by = code) |>
+    transmute(code = as.character(code), timestamp, elev = gwe_ft_navd88,
+              temp = water_temperature)
+  attr(out, "lake_level") <- if (nrow(lake) > 0) lake$lake_level else NA_real_
+  out
+}
+
+# Blue (cold) to red (warm) for water temperature
+temp_palette <- c("#313695", "#4575b4", "#74add1", "#abd9e9", "#e0f3f8",
+                  "#fee090", "#fdae61", "#f46d43", "#d73027", "#a50026")
+
+# Stacked cross-section panels, one per transect, sharing the distance axis.
+#   transects_shown  transect ids, top to bottom
+#   snap             xsec_snapshot() at t0
+#   env              per-well water level range over the selected dates
+#                    (code, lo, hi), drawn as a band behind the water table
+#   color_by_temp    fill markers by water temperature on temp_range
+# The lake level at t0 is a horizontal line, filled in where it is above the
+# ground.
+xsec_plot <- function(transects_shown, snap, env, color_by_temp = FALSE,
+                      temp_range = NULL, mobile = FALSE) {
+
+  lake <- attr(snap, "lake_level")
+  n <- length(transects_shown)
+  gap <- if (n > 1) 0.08 else 0
+  h <- (1 - (n - 1) * gap) / n
+
+  temp_col <- if (color_by_temp && length(temp_range) == 2 && all(is.finite(temp_range))) {
+    scales::col_numeric(temp_palette, domain = temp_range, na.color = "#bdbdbd")
+  }
+  label_of <- function(code) sub("^PZ-", "", code)
+
+  # every panel gets the same vertical span (centered on its own data), so
+  # slopes compare between panels by eye
+  panel_vals <- lapply(transects_shown, function(tr) {
+    codes <- xsec_sites$code[xsec_sites$transect == tr]
+    c(transect_ground(tr)$elev, xsec_sites$tdx_ft_navd88[xsec_sites$transect == tr],
+      env$lo[env$code %in% codes], env$hi[env$code %in% codes],
+      snap$elev[snap$code %in% codes], lake)
+  })
+  spans <- vapply(panel_vals, \(v) if (any(is.finite(v))) diff(range(v, na.rm = TRUE)) else NA_real_,
+                  numeric(1))
+  span <- max(5, spans, na.rm = TRUE) * 1.12
+
+  # no modebar: it would sit on the legend (drag to zoom, double-click resets)
+  p <- plot_ly() |>
+    config(displayModeBar = FALSE, scrollZoom = FALSE)
+  layout_args <- list()
+  annotations <- list()
+
+  for (k in seq_len(n)) {
+    tr <- transects_shown[k]
+    xa <- if (k == 1) "x" else paste0("x", k)
+    ya <- if (k == 1) "y" else paste0("y", k)
+    first <- k == 1 # legend entries come from the first panel only
+    st <- xsec_sites |>
+      filter(transect == tr) |>
+      left_join(snap, by = join_by(code)) |>
+      left_join(env, by = join_by(code))
+    ground <- transect_ground(tr)
+
+    # ground surface, shaded down to the bottom of the panel
+    if (nrow(ground) > 0) {
+      p <- add_trace(p, x = ground$station_ft, y = ground$elev, xaxis = xa, yaxis = ya,
+                     type = "scatter", mode = "lines", fill = "tozeroy",
+                     fillcolor = "rgba(166,134,92,0.18)",
+                     line = list(color = "#8c6d46", width = 1.5,
+                                 dash = if (any(ground$from_profile)) "solid" else "dash"),
+                     name = if (any(ground$from_profile)) "Ground (terrain)"
+                            else "Ground (joined at wells)",
+                     legendgroup = "ground", showlegend = first,
+                     hoverinfo = "skip")
+    }
+
+    # lake: filled from the ground up to the lake level wherever the lake is
+    # higher (a copy of the ground line for the fill to start from, then the
+    # lake surface over it), and a line at the lake level across the panel
+    if (!is.na(lake) && nrow(ground) > 1) {
+      p <- add_trace(p, x = ground$station_ft, y = ground$elev, xaxis = xa, yaxis = ya,
+                     type = "scatter", mode = "lines", line = list(width = 0),
+                     showlegend = FALSE, hoverinfo = "skip")
+      p <- add_trace(p, x = ground$station_ft, y = pmax(ground$elev, lake),
+                     xaxis = xa, yaxis = ya, type = "scatter", mode = "lines",
+                     fill = "tonexty", fillcolor = "rgba(33,113,181,0.35)",
+                     line = list(width = 0),
+                     name = "Lake (where above ground)", legendgroup = "lakefill",
+                     showlegend = first, hoverinfo = "skip")
+    }
+    if (!is.na(lake)) {
+      xr <- range(c(ground$station_ft, st$station_ft), na.rm = TRUE)
+      p <- add_trace(p, x = xr, y = c(lake, lake), xaxis = xa, yaxis = ya,
+                     type = "scatter", mode = "lines",
+                     line = list(color = "#08519c", width = 1.5, dash = "dash"),
+                     name = sprintf("Lake level (%.2f ft)", lake), legendgroup = "lake",
+                     showlegend = first,
+                     text = sprintf("Clear Lake level: %.2f ft NAVD88", lake), hoverinfo = "text")
+    }
+
+    # range of groundwater levels over the selected dates
+    band <- st |> filter(!is.na(lo), !is.na(hi)) |> arrange(station_ft)
+    if (nrow(band) > 1) {
+      p <- add_trace(p, x = c(band$station_ft, rev(band$station_ft)),
+                     y = c(band$hi, rev(band$lo)), xaxis = xa, yaxis = ya,
+                     type = "scatter", mode = "lines", fill = "toself",
+                     fillcolor = "rgba(66,146,198,0.15)", line = list(width = 0),
+                     name = "Range over selected dates", legendgroup = "band",
+                     showlegend = first, hoverinfo = "skip")
+    }
+
+    # well casings: ground surface down to the transducer, labeled at the top
+    p <- add_trace(p,
+                   x = as.vector(rbind(st$station_ft, st$station_ft, NA)),
+                   y = as.vector(rbind(st$gse_ft_navd88, st$tdx_ft_navd88, NA)),
+                   xaxis = xa, yaxis = ya, type = "scatter", mode = "lines",
+                   line = list(color = "rgba(90,90,90,0.5)", width = 2),
+                   name = "Well, to transducer", legendgroup = "casing",
+                   showlegend = first, hoverinfo = "skip")
+    p <- add_trace(p, x = st$station_ft, y = st$gse_ft_navd88, xaxis = xa, yaxis = ya,
+                   type = "scatter", mode = "text", text = label_of(st$code),
+                   textposition = "top center",
+                   textfont = list(size = 10, color = "#555555"),
+                   showlegend = FALSE, hoverinfo = "skip")
+
+    # water table at the selected time
+    wt <- st |> filter(!is.na(elev)) |> arrange(station_ft)
+    if (nrow(wt) > 1) {
+      p <- add_trace(p, x = wt$station_ft, y = wt$elev, xaxis = xa, yaxis = ya,
+                     type = "scatter", mode = "lines",
+                     line = list(color = "#2171b5", width = 2.5),
+                     name = "Water table at selected time", legendgroup = "wt",
+                     showlegend = first, hoverinfo = "skip")
+    }
+
+    # one marker trace per well
+    for (i in seq_len(nrow(st))) {
+      s <- st[i, ]
+      when <- if (!is.na(s$timestamp)) format(s$timestamp, "%b %d %H:%M") else ""
+      if (!is.na(s$elev)) {
+        y <- s$elev
+        marker <- list(
+          symbol = "circle", size = if (is.null(temp_col)) 12 else 15,
+          # by temperature: fill is the temperature, the ring the well's color
+          color = if (!is.null(temp_col)) temp_col(s$temp) else piezo_colors[[s$code]],
+          line = if (is.null(temp_col)) list(color = "white", width = 1)
+                 else list(color = piezo_colors[[s$code]], width = 2))
+        hover <- paste0(
+          "<b>", site_labels[[s$code]], "</b> (", when, ")",
+          sprintf("<br>GWE: %.2f ft", s$elev),
+          sprintf("<br>Depth to water: %.2f ft", s$gse_ft_navd88 - s$elev),
+          if (!is.na(s$temp)) sprintf("<br>Water temp: %.1f °F", s$temp),
+          if (!is.na(lake))
+            sprintf("<br>Lake − GW: %+.2f ft", lake - s$elev),
+          sprintf("<br>%.0f ft along transect", s$station_ft))
+      } else if (!is.na(s$timestamp)) {
+        # readings near the selected time, but none with water over the sensor
+        y <- s$tdx_ft_navd88
+        marker <- list(symbol = "triangle-down-open", size = 11, color = "#7f7f7f",
+                       line = list(width = 2))
+        hover <- paste0("<b>", site_labels[[s$code]], "</b> (", when, ")",
+                        "<br>Dry at the transducer: GW below ",
+                        sprintf("%.2f ft", s$tdx_ft_navd88),
+                        "<br>(or the troll was out of the well)")
+      } else {
+        # no reading near the selected time
+        y <- coalesce(s$tdx_ft_navd88 + 1, s$gse_ft_navd88 - 1)
+        if (is.na(y)) next
+        marker <- list(symbol = "x-thin-open", size = 9, color = "#9e9e9e",
+                       line = list(width = 1.5, color = "#9e9e9e"))
+        hover <- paste0("<b>", site_labels[[s$code]], "</b><br>No reading within 30 min")
+      }
+      p <- add_trace(p, x = s$station_ft, y = y, xaxis = xa, yaxis = ya,
+                     type = "scatter", mode = "markers", marker = marker,
+                     meta = s$code, name = site_labels[[s$code]],
+                     showlegend = FALSE, text = hover, hoverinfo = "text")
+    }
+
+    # axes
+    vals <- panel_vals[[k]]
+    mid <- if (any(is.finite(vals))) mean(range(vals, na.rm = TRUE)) else 0
+    top <- 1 - (k - 1) * (h + gap)
+    layout_args[[if (k == 1) "xaxis" else paste0("xaxis", k)]] <- c(
+      list(anchor = ya, domain = c(0, 1), zeroline = FALSE,
+           gridcolor = "rgba(0,0,0,0.08)",
+           title = if (k == n) list(text = "Distance along transect from its first well (ft)",
+                                    standoff = 4) else ""),
+      if (k > 1) list(matches = "x"))
+    layout_args[[if (k == 1) "yaxis" else paste0("yaxis", k)]] <- list(
+      anchor = xa, domain = c(top - h, top), range = mid + c(-span, span) / 2,
+      fixedrange = TRUE, zeroline = FALSE, gridcolor = "rgba(0,0,0,0.08)",
+      title = list(text = "Elev (ft)", standoff = 4, font = list(size = 11)))
+
+    # panel title, with the head difference from the lake to the first well
+    first_well <- st |> slice_min(station_ft, n = 1, with_ties = FALSE)
+    summary <- if (is.na(lake) || is.na(first_well$elev)) {
+      ""
+    } else {
+      dh <- lake - first_well$elev
+      sprintf("lake − %s: %+.2f ft (%s)", label_of(first_well$code), dh,
+              if (dh > 0) "lake above GW" else "GW above lake")
+    }
+    annotations[[k]] <- list(
+      x = 0, xref = "paper", xanchor = "left",
+      y = top, yref = "paper", yanchor = "bottom",
+      text = paste0("<b>", transects[[tr]], " (",
+                    paste(label_of(st$code), collapse = "–"), ")</b>  ",
+                    "<span style='color:#666'>", summary, "</span>"),
+      showarrow = FALSE, font = list(size = if (mobile) 10 else 12))
+  }
+
+  # temperature color bar, from an invisible trace (it needs real coordinates,
+  # or plotly drops it, color bar and all)
+  if (!is.null(temp_col)) {
+    y1 <- layout_args$yaxis$range
+    p <- add_trace(p, x = c(0, 0), y = rep(mean(y1), 2), type = "scatter", mode = "markers",
+                   marker = list(color = temp_range, cmin = temp_range[1], cmax = temp_range[2],
+                                 colorscale = lapply(seq_along(temp_palette), \(i)
+                                   list((i - 1) / (length(temp_palette) - 1), temp_palette[i])),
+                                 showscale = TRUE, size = 1, opacity = 0,
+                                 colorbar = list(title = list(text = "°F"), len = 0.5,
+                                                 thickness = 12, y = 0.5)),
+                   showlegend = FALSE, hoverinfo = "skip")
+  }
+
+  do.call(layout, c(list(p), layout_args, list(
+    annotations = annotations,
+    hovermode = "closest",
+    dragmode = if (mobile) "pan" else "zoom",
+    showlegend = !mobile,
+    legend = list(orientation = "h", x = 1, xanchor = "right", y = 1.0, yanchor = "bottom",
+                  font = list(size = 10), bgcolor = "rgba(255,255,255,0)"),
+    margin = list(t = if (mobile) 45 else 50, b = 40, l = 55, r = 15)
+  )))
+}
+
+## TIME SLIDER =================================================================
+
+# A time slider with step buttons (-1 day, -1 hour, play/pause, +1 hour,
+# +1 day, latest) for picking the time shown in a snapshot view.
+#   bounds   reactive c(min, max) POSIXct the slider spans
+#   default  reactive POSIXct to start at (and the "Latest" button's target)
+# Returns a reactive with the selected time, debounced so dragging the slider
+# doesn't redraw at every step it passes over.
+time_slider_ui <- function(id) {
+  ns <- NS(id)
+  btn <- function(input_id, label, title, icon = NULL) {
+    actionButton(ns(input_id), label, icon = icon, title = title,
+                 class = "btn-sm btn-outline-secondary")
+  }
+  div(
+    class = "time-slider",
+    div(class = "time-slider-input", uiOutput(ns("slider"))),
+    div(
+      class = "btn-group time-slider-steps", role = "group",
+      btn("back_day", "−1d", "Back one day"),
+      btn("back_hr", "−1h", "Back one hour"),
+      btn("play", NULL, "Play / pause", icon = icon("play")),
+      btn("fwd_hr", "+1h", "Forward one hour"),
+      btn("fwd_day", "+1d", "Forward one day"),
+      btn("latest", "Latest", "Latest time with readings at every site")
+    )
+  )
+}
+
+time_slider_server <- function(id, bounds, default, play_ms = 700, debounce_ms = 300) {
+  moduleServer(id, function(input, output, session) {
+
+    output$slider <- renderUI({
+      b <- bounds()
+      req(length(b) == 2, all(is.finite(b)), b[2] > b[1])
+      cur <- isolate(input$t)
+      value <- if (!is.null(cur) && cur >= b[1] && cur <= b[2]) cur else default()
+      sliderInput(session$ns("t"), NULL, min = b[1], max = b[2], value = value,
+                  timeFormat = "%Y-%m-%d %H:%M", step = 900, ticks = FALSE,
+                  width = "100%")
+    })
+    # the toolbar is in a collapsed accordion on phones, and hidden outputs
+    # are suspended -- but the views need the slider's value
+    outputOptions(output, "slider", suspendWhenHidden = FALSE)
+
+    # The time last asked for, so quick repeated clicks add up instead of each
+    # starting from the slider's value before the previous click reached it
+    target <- reactiveVal(NULL)
+    observeEvent(input$t, target(as.numeric(input$t)))
+
+    set_time <- function(t) {
+      b <- as.numeric(bounds())
+      req(length(b) == 2, length(t) == 1)
+      v <- min(max(as.numeric(t), b[1]), b[2])
+      target(v)
+      # (timeFormat again: an update without it reverts the labels to the default)
+      updateSliderInput(session, "t", value = as.POSIXct(v, origin = "1970-01-01", tz = "UTC"),
+                        timeFormat = "%Y-%m-%d %H:%M")
+    }
+
+    # step by the number of new clicks: clicks that land between two updates
+    # from the browser arrive as one change of the button's count
+    step_button <- function(id, secs) {
+      last <- 0
+      observeEvent(input[[id]], {
+        n <- input[[id]] - last
+        last <<- input[[id]]
+        set_time(target() + n * secs)
+      })
+    }
+    step_button("back_day", -86400)
+    step_button("back_hr", -3600)
+    step_button("fwd_hr", 3600)
+    step_button("fwd_day", 86400)
+    observeEvent(input$latest, set_time(default()))
+
+    # play: advance about 1/200 of the slider's span per tick (at least an
+    # hour), starting over from the beginning if already at the end
+    playing <- reactiveVal(FALSE)
+    set_playing <- function(on) {
+      playing(on)
+      updateActionButton(session, "play", icon = icon(if (on) "pause" else "play"))
+    }
+    observeEvent(input$play, {
+      b <- as.numeric(bounds())
+      if (!playing() && !is.null(target()) && target() >= b[2]) set_time(b[1])
+      set_playing(!playing())
+    })
+    observe({
+      req(playing())
+      invalidateLater(play_ms)
+      isolate({
+        b <- as.numeric(bounds())
+        step <- max(3600, ceiling((b[2] - b[1]) / 200 / 3600) * 3600)
+        nxt <- target() + step
+        if (nxt >= b[2]) set_playing(FALSE)
+        set_time(nxt)
+      })
+    })
+
+    debounce(reactive(input$t), debounce_ms)
+  })
+}
+
