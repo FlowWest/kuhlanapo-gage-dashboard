@@ -917,8 +917,8 @@ server <- function(input, output, session) {
     df <- df_pivot()
     req(df)
     
-    start_ts <- as.POSIXct(input$date_range[1], tz = "America/Los_Angeles")
-    end_ts   <- as.POSIXct(input$date_range[2], tz = "America/Los_Angeles") +
+    start_ts <- as.POSIXct(format(input$date_range[1]), tz = "America/Los_Angeles")
+    end_ts   <- as.POSIXct(format(input$date_range[2]), tz = "America/Los_Angeles") +
       hours(23) + minutes(59) + seconds(59)
     
     df |> filter(timestamp >= start_ts, timestamp <= end_ts)
@@ -939,8 +939,8 @@ server <- function(input, output, session) {
     # file unavailable), skip the layer rather than blocking the whole plot
     if (is.null(df)) return(empty_precip_schema)
 
-    start_ts <- as.POSIXct(input$date_range[1], tz = "America/Los_Angeles")
-    end_ts   <- as.POSIXct(input$date_range[2], tz = "America/Los_Angeles") +
+    start_ts <- as.POSIXct(format(input$date_range[1]), tz = "America/Los_Angeles")
+    end_ts   <- as.POSIXct(format(input$date_range[2]), tz = "America/Los_Angeles") +
       hours(23) + minutes(59) + seconds(59)
 
     df |> filter(timestamp >= start_ts, timestamp <= end_ts)
