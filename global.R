@@ -608,7 +608,23 @@ transect_sites <- tribble(
   mutate(transect_pos = row_number(), .by = transect)
 
 # Well at station 0 on each transect (B and C share PZ-B2, so they line up)
-transect_zero <- c(A = "PZ-A2", B = "PZ-B2", C = "PZ-B2")
+transect_zero <- c(A = "PZ-A1", B = "PZ-B2", C = "PZ-B2")
+
+# Compass direction each transect runs in, from its first well to its last
+# (the way its stations increase): "North", "South", "East" or "West", by
+# whichever of the east/north components is larger
+transect_heading <- function(tr) {
+  xy <- site_coords[match(transect_sites$code[transect_sites$transect == tr],
+                          site_coords$code), ]
+  dx <- xy$x_ft[nrow(xy)] - xy$x_ft[1]
+  dy <- xy$y_ft[nrow(xy)] - xy$y_ft[1]
+  if (abs(dx) > abs(dy)) {
+    if (dx > 0) "East" else "West"
+  } else {
+    if (dy > 0) "North" else "South"
+  }
+}
+opposite_heading <- c(North = "South", South = "North", East = "West", West = "East")
 
 # "A2" for one transect; "A2 (A), B2 (B, C)" for several
 zero_label <- function(trs) {
@@ -781,6 +797,7 @@ xsec_plot <- function(transects_shown, snap, env, temp_profile = FALSE,
     config(displayModeBar = FALSE, scrollZoom = FALSE)
   layout_args <- list()
   annotations <- list()
+  dir_annotations <- list()
 
   for (k in seq_len(n)) {
     tr <- transects_shown[k]
@@ -944,6 +961,19 @@ xsec_plot <- function(transects_shown, snap, env, temp_profile = FALSE,
       text = paste0("<b>", panel_name, "</b>  ",
                     "<span style='color:#666'>", summary, "</span>"),
       showarrow = FALSE, font = list(size = if (mobile) 10 else 12))
+
+    # compass directions in the panel's top corners: the axis is reversed,
+    # so higher stations (the way the transect runs) are on the left
+    toward <- transect_heading(tr)
+    dir_label <- function(txt, x, anchor) list(
+      x = x, xref = "paper", xanchor = anchor,
+      y = top, yref = "paper", yanchor = "top",
+      text = paste0("<b>", txt, "</b>"), showarrow = FALSE,
+      font = list(size = if (mobile) 9 else 11, color = "#555555"),
+      bgcolor = "rgba(255,255,255,0.7)")
+    dir_annotations <- c(dir_annotations, list(
+      dir_label(paste("\u2190", toward), 0.005, "left"),
+      dir_label(paste(opposite_heading[[toward]], "\u2192"), 0.995, "right")))
   }
 
   # temperature panel on top: water temperature at t0 along the (first)
@@ -994,7 +1024,7 @@ xsec_plot <- function(transects_shown, snap, env, temp_profile = FALSE,
   }
 
   do.call(layout, c(list(p), layout_args, list(
-    annotations = annotations,
+    annotations = c(annotations, dir_annotations),
     hovermode = "closest",
     dragmode = if (mobile) "pan" else "zoom",
     showlegend = !mobile,
