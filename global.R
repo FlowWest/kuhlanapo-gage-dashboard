@@ -824,7 +824,7 @@ xsec_plot <- function(transects_shown, snap, env, temp_profile = FALSE,
       xr <- range(c(ground$station_ft, st$station_ft), na.rm = TRUE)
       p <- add_trace(p, x = xr, y = c(lake, lake), xaxis = xa, yaxis = ya,
                      type = "scatter", mode = "lines",
-                     line = list(color = "#08519c", width = 1.5, dash = "dash"),
+                     line = list(color = "black", width = 1.5, dash = "dash"),
                      name = sprintf("Lake level (%.2f ft)", lake), legendgroup = "lake",
                      showlegend = first,
                      text = sprintf("Clear Lake level: %.2f ft NAVD88", lake), hoverinfo = "text")

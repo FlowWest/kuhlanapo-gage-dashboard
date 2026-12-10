@@ -585,7 +585,7 @@ ui <- bslib::page_fluid(
                 shinyWidgets::radioGroupButtons(
                   "transect_one",
                   label = "",
-                  choices = c("Transect A" = "A", "Transect B" = "B", "Transect C" = "C"),
+                  choices = c("A" = "A", "B" = "B", "C" = "C"),
                   selected = "A",
                   size = "sm"
                 )
@@ -769,8 +769,8 @@ server <- function(input, output, session) {
       # window (same staleness bug as the old gw_time slider default) --
       # falls through to the same rolling window as stage/default now
       start = switch(mode,
-                     stage = latest_stage_date - 30,
-                     latest_stage_date - 30),
+                     stage = latest_stage_date %m-% months(3),
+                     latest_stage_date %m-% months(3)),
       end = switch(mode,
                    stage = latest_stage_date,
                    latest_stage_date),
@@ -793,7 +793,7 @@ server <- function(input, output, session) {
         "GW Elevation"  = "gwe_ft_navd88",
         "Depth to GW" = "gw_depth_ft",
         "Piezo Map" = "gw_contour",
-        "GW Cross Sections" = "xsec",
+        "GW XS" = "xsec",
         "GW Transect" = "transect"
       ),
       # default (no mode param): show both stage and piezo options together
@@ -803,7 +803,7 @@ server <- function(input, output, session) {
         "GW Elevation"  = "gwe_ft_navd88",
         "Depth to GW" = "gw_depth_ft",
         "Piezo Map" = "gw_contour",
-        "GW Cross Sections" = "xsec",
+        "GW XS" = "xsec",
         "GW Transect" = "transect"
       )
     )
@@ -1476,7 +1476,7 @@ server <- function(input, output, session) {
   
  })
   
-  # the transect on the GW Transect view; NULL on GW Cross Sections (all)
+  # the transect on the GW Transect view; NULL on GW XS (all)
   xsec_one <- reactive({
     tr <- input$transect_one
     if (!identical(input$top_metric, "transect") || is.null(tr) ||
@@ -1484,7 +1484,7 @@ server <- function(input, output, session) {
   })
 
   # Cross sections at the selected time, with the lake level: one panel per
-  # transect on GW Cross Sections; on GW Transect, the one transect with its
+  # transect on GW XS; on GW Transect, the one transect with its
   # water temperature by station above it
   output$xsec_plot <- renderPlotly({
     req(input$top_metric %in% c("xsec", "transect"))
@@ -1575,7 +1575,7 @@ server <- function(input, output, session) {
     if (nrow(lake) > 0) {
       p <- add_trace(p, x = pt_str(lake$timestamp), y = lake$lake_level,
                      type = "scatter", mode = "lines",
-                     line = list(color = "#08519c", width = 1.5, dash = "dash"),
+                     line = list(color = "black", width = 1.5, dash = "dash"),
                      name = "Lake level", hoverinfo = "text",
                      text = sprintf("Clear Lake: %.2f ft", lake$lake_level))
     }
