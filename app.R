@@ -344,8 +344,31 @@ ui <- bslib::page_fluid(
      gap between the toolbar appearing and the first plot. A child may override
      inherited visibility, so force the spinner itself visible. */
   #combined_plot.recalculating::after,
-  #xsec_plot.recalculating::after {
+  #xsec_plot.recalculating::after,
+  #xsec_ts_plot.recalculating::after {
     visibility: visible;
+  }
+  /* cross section, with the selected transect's time series under it */
+  .xsec-stack {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .xsec-stack .xsec-main,
+  .xsec-stack .xsec-ts {
+    position: relative;
+    min-height: 0;
+  }
+  .xsec-stack .xsec-main { flex: 3 1 0; }
+  .xsec-stack .xsec-ts { flex: 2 1 0; }
+  /* each plot fills its box exactly, whatever the flex sizing resolves to,
+     so the two can never overlap */
+  .xsec-stack .xsec-main > .html-widget-output,
+  .xsec-stack .xsec-ts > .html-widget-output {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
   }
   /* snapshot time picker: slider with step buttons beside it */
   .time-slider {
@@ -499,8 +522,21 @@ ui <- bslib::page_fluid(
   $(document).on('shiny:inputchanged', function(e) {
     if (e.name === 'top_metric') {
       $('.controls-wrap').toggleClass('has-series',
-                                      e.value !== 'gw_contour' && e.value !== 'xsec');
+                                      ['gw_contour', 'xsec', 'transect'].indexOf(e.value) < 0);
     }
+  });
+  // the cross section and its time series share the space, which changes as
+  // the time series is shown or hidden: resize the plots to their boxes
+  // whenever the boxes change (plotly only follows window resizes itself)
+  $(function() {
+    if (!window.ResizeObserver) return;
+    var ro = new ResizeObserver(function(entries) {
+      entries.forEach(function(en) {
+        var g = en.target.querySelector('.js-plotly-plot');
+        if (g && window.Plotly && en.contentRect.height > 0) Plotly.Plots.resize(g);
+      });
+    });
+    document.querySelectorAll('.xsec-main, .xsec-ts').forEach(function(el) { ro.observe(el); });
   });
   ")),
 
@@ -528,7 +564,7 @@ ui <- bslib::page_fluid(
               uiOutput("top_metric_selector"),
 
               conditionalPanel(
-                condition = "['gw_depth_ft', 'gwe_ft_navd88', 'xsec'].indexOf(input.top_metric) >= 0",
+                condition = "['gw_depth_ft', 'gwe_ft_navd88'].indexOf(input.top_metric) >= 0",
 
                 shinyWidgets::radioGroupButtons(
                   "transect_select",
@@ -545,27 +581,26 @@ ui <- bslib::page_fluid(
               ),
 
               conditionalPanel(
-                condition = "input.top_metric != 'xsec'",
-                uiOutput("precip_toggle_selector")
+                condition = "input.top_metric == 'transect'",
+                shinyWidgets::radioGroupButtons(
+                  "transect_one",
+                  label = "",
+                  choices = c("Transect A" = "A", "Transect B" = "B", "Transect C" = "C"),
+                  selected = "A",
+                  size = "sm"
+                )
               ),
 
               conditionalPanel(
-                condition = "input.top_metric == 'xsec'",
-                tags$div(
-                  class = "form-group",
-                  tags$label(class = "control-label"),
-                  tags$div(
-                    class = "layer-toggle-row",
-                    bslib::input_switch("xsec_temp_color", "Color by Water Temp", value = FALSE)
-                  )
-                )
+                condition = "['xsec', 'transect'].indexOf(input.top_metric) < 0",
+                uiOutput("precip_toggle_selector")
               )
             ),
 
-            # time picker shared by the snapshot views (piezometer map and
-            # cross section)
+            # time picker shared by the snapshot views (piezometer map, cross
+            # sections, transect)
             conditionalPanel(
-              condition = "input.top_metric == 'gw_contour' || input.top_metric == 'xsec'",
+              condition = "['gw_contour', 'xsec', 'transect'].indexOf(input.top_metric) >= 0",
               time_slider_ui("snap_time")
             )
           )
@@ -587,12 +622,23 @@ ui <- bslib::page_fluid(
         condition = "input.top_metric == 'gw_contour'",
         plotOutput("gw_contour_plot", height = "100%")
       ),
+      # (a shown conditionalPanel is display: contents, so the layout boxes
+      # are divs inside them)
       conditionalPanel(
-        condition = "input.top_metric == 'xsec'",
-        plotlyOutput("xsec_plot", height = "100%")
+        condition = "input.top_metric == 'xsec' || input.top_metric == 'transect'",
+        div(
+          class = "xsec-stack",
+          div(class = "xsec-main", plotlyOutput("xsec_plot", height = "100%")),
+          # GW Transect: the transect's wells over the selected dates, under
+          # its cross section, marking the selected time
+          conditionalPanel(
+            condition = "input.top_metric == 'transect'",
+            div(class = "xsec-ts", plotlyOutput("xsec_ts_plot", height = "100%"))
+          )
+        )
       ),
       conditionalPanel(
-        condition = "input.top_metric != 'gw_contour' && input.top_metric != 'xsec'",
+        condition = "['gw_contour', 'xsec', 'transect'].indexOf(input.top_metric) < 0",
         plotlyOutput("combined_plot", height = "100%")
       )
     )
@@ -663,7 +709,7 @@ server <- function(input, output, session) {
     }
   })
 
-  # Temperature panel (stage views only): on by default; ?show_temp=false hides
+  # Temperature panel (time series views): on by default; ?show_temp=false hides
   # it. Like precip, a user-toggleable switch in default mode, URL-only otherwise.
   url_show_temp <- reactive({
     q <- query()
@@ -690,9 +736,9 @@ server <- function(input, output, session) {
         class = "layer-toggle-row",
         bslib::input_switch("show_precip_input", "Show Precipitation",
                             value = isolate(url_show_precip())),
-        # temperature only exists on the stage / water surface views
+        # temperature panel on the time series views
         conditionalPanel(
-          condition = "input.top_metric == 'depth' || input.top_metric == 'wse_ft_navd88'",
+          condition = "['depth', 'wse_ft_navd88', 'gwe_ft_navd88', 'gw_depth_ft'].indexOf(input.top_metric) >= 0",
           bslib::input_switch("show_temp_input", "Show Temperature",
                               value = isolate(url_show_temp()))
         )
@@ -747,7 +793,8 @@ server <- function(input, output, session) {
         "GW Elevation"  = "gwe_ft_navd88",
         "Depth to GW" = "gw_depth_ft",
         "Piezo Map" = "gw_contour",
-        "Cross Section" = "xsec"
+        "GW Cross Sections" = "xsec",
+        "GW Transect" = "transect"
       ),
       # default (no mode param): show both stage and piezo options together
       c(
@@ -756,7 +803,8 @@ server <- function(input, output, session) {
         "GW Elevation"  = "gwe_ft_navd88",
         "Depth to GW" = "gw_depth_ft",
         "Piezo Map" = "gw_contour",
-        "Cross Section" = "xsec"
+        "GW Cross Sections" = "xsec",
+        "GW Transect" = "transect"
       )
     )
     
@@ -835,6 +883,19 @@ server <- function(input, output, session) {
       pull(latest) |>
       min()
   })
+  # The snapshot views need piezometer readings in the selected dates: without
+  # them the slider has no span and they would just sit blank, so say why
+  validate_snap_data <- function() {
+    validate(need(nrow(snap_df()) > 0, {
+      all_df <- df_pivot()
+      last <- suppressWarnings(max(all_df$timestamp[all_df$category == "Piezometer"]))
+      paste0("No piezometer readings in the selected dates",
+             if (is.finite(last))
+               paste0(" (the latest is ",
+                      format(with_tz(last, "America/Los_Angeles"), "%b %d, %Y"), ")"),
+             ". Widen the date range to include them.")
+    }))
+  }
   # the piezometer map takes a moment to redraw, so play advances slower
   snap_time <- time_slider_server("snap_time", snap_bounds, snap_default, play_ms = 1500)
   
@@ -1216,6 +1277,30 @@ server <- function(input, output, session) {
           #visible = if (has_data) TRUE else "legendonly"
         )
       }
+
+      # ---- Temperature traces ----
+      # water temperature only: the piezometers have no ambient sensor
+      if (show_temp()) for (s in sites_piezo_filtered()$code) {
+        df_s <- base_df |> filter(code == s) |> downsample_for_plot()
+        if (nrow(df_s) == 0 || all(is.na(df_s$water_temperature))) next
+
+        p <- add_trace(
+          p,
+          x = df_s$timestamp,
+          y = df_s$water_temperature,
+          type = "scatter",
+          mode = "lines",
+          name = paste0(site_labels[[s]], ", ", site_descrips[[s]]),
+          legendgroup = substring(s, 1, 4),
+          showlegend = FALSE, # merge with the GW legend
+          line = list(dash = "solid", color = piezo_colors[s]),
+          text = paste(site_labels[[s]], "\nWater Temperature", sprintf("%.1f °F", df_s$water_temperature)),
+          hoverinfo = "text+x",
+          connectgaps = FALSE,
+          xaxis = "x2",
+          yaxis = "y2"
+        )
+      }
       }
     
     if(show_precip()){
@@ -1248,12 +1333,9 @@ server <- function(input, output, session) {
       )
     }
       
-    y_domain <- if (top_metric()$col %in% c("gw_depth_ft", "gwe_ft_navd88")) {
-      if (show_precip()) c(0, 0.825) else c(0, 1)
-    } else {
-      lo <- if (show_temp()) 0.3 else 0
-      if (show_precip()) c(lo, 0.825) else c(lo, 1)
-    }
+    # the temperature panel takes the bottom 30%
+    lo <- if (show_temp()) 0.3 else 0
+    y_domain <- if (show_precip()) c(lo, 0.825) else c(lo, 1)
     
   # add secondary Rumsey axis where relevant
     if (ycol %in% c("wse_ft_navd88", "gwe_ft_navd88")) {
@@ -1319,12 +1401,12 @@ server <- function(input, output, session) {
     ), if (anchor != "y") list(matches = "x"))
   }
 
-  stage_metric <- top_metric()$col %in% c("depth", "wse_ft_navd88") && show_temp()
+  temp_panel <- show_temp()
 
   layout_args <- list(
     dragmode = "zoom",
     xaxis = x_axis("y"),
-    xaxis2 = if (stage_metric) x_axis("y2") else NULL,
+    xaxis2 = if (temp_panel) x_axis("y2") else NULL,
     xaxis3 = if (show_precip()) x_axis("y3") else NULL,
     yaxis = list(
       title = tm$label,
@@ -1332,7 +1414,7 @@ server <- function(input, output, session) {
       fixedrange = TRUE,
       range = c(min_y, max_y)
     ),
-    yaxis2 = if (stage_metric) list(
+    yaxis2 = if (temp_panel) list(
       title = "Temperature (\u00b0F)",
       domain = c(0, 0.3),
       fixedrange = TRUE
@@ -1394,40 +1476,177 @@ server <- function(input, output, session) {
   
  })
   
-  # Cross sections at the selected time, one panel per transect (or just the
-  # selected one), with the lake level and the range over the selected dates
+  # the transect on the GW Transect view; NULL on GW Cross Sections (all)
+  xsec_one <- reactive({
+    tr <- input$transect_one
+    if (!identical(input$top_metric, "transect") || is.null(tr) ||
+        !tr %in% names(transects)) NULL else tr
+  })
+
+  # Cross sections at the selected time, with the lake level: one panel per
+  # transect on GW Cross Sections; on GW Transect, the one transect with its
+  # water temperature by station above it
   output$xsec_plot <- renderPlotly({
-    req(input$top_metric == "xsec")
+    req(input$top_metric %in% c("xsec", "transect"))
+    validate_snap_data()
     t0 <- snap_time()
     req(t0)
     df <- filtered_df()
     validate(need(nrow(df) > 0, "No data available for the selected date range."))
 
-    shown <- if (is.null(input$transect_select) || input$transect_select == "all") {
-      names(transects)
-    } else {
-      input$transect_select
-    }
+    shown <- xsec_one() %||% names(transects)
 
+    # water level range per well over the selected dates: no longer drawn (see
+    # xsec_plot), but still sets the vertical span, so the axes hold still as
+    # the time changes
     env <- df |>
       filter(category == "Piezometer", !is.na(gwe_ft_navd88)) |>
       summarise(lo = min(gwe_ft_navd88), hi = max(gwe_ft_navd88), .by = code) |>
       mutate(code = as.character(code))
-    piezo_temp <- df$water_temperature[df$category == "Piezometer"]
+    # one transect: a water temperature panel on top, its y range from the
+    # transect's wells over the selected dates
+    one <- length(shown) == 1
+    tr_temp <- if (one) {
+      df$water_temperature[df$category == "Piezometer" &
+                             df$code %in% xsec_sites$code[xsec_sites$transect == shown]]
+    }
 
     xsec_plot(
       shown,
       snap = xsec_snapshot(df, t0),
       env = env,
-      color_by_temp = isTRUE(input$xsec_temp_color),
-      temp_range = range(piezo_temp, na.rm = TRUE),
+      temp_profile = one,
+      temp_range = if (one && any(!is.na(tr_temp))) range(tr_temp, na.rm = TRUE),
       mobile = is_mobile()
     ) |>
-      layout(title = list(
-        text = paste0(format(with_tz(t0, "America/Los_Angeles"), "%b %d, %Y %H:%M %Z"),
-                      "<span style='font-size:11px;color:#666'>",
-                      "  ·  band: range over selected dates</span>"),
-        x = 0, xanchor = "left", y = 0.995, yanchor = "top", font = list(size = 13)))
+      layout(
+        # GW Transect: the transect's name is the heading, then the time
+        title = list(
+          text = if (one) {
+            paste0("<b>", transects[[shown]], " (",
+                   paste(sub("^PZ-", "", xsec_sites$code[xsec_sites$transect == shown]),
+                         collapse = "–"),
+                   ")</b>  <span style='font-size:12px;color:#666'>",
+                   format(with_tz(t0, "America/Los_Angeles"), "%b %d, %Y %H:%M %Z"),
+                   "</span>")
+          } else {
+            format(with_tz(t0, "America/Los_Angeles"), "%b %d, %Y %H:%M %Z")
+          },
+          # text = paste0(format(with_tz(t0, "America/Los_Angeles"), "%b %d, %Y %H:%M %Z"),
+          #               "<span style='font-size:11px;color:#666'>",
+          #               "  ·  band: range over selected dates</span>"),
+          x = 0, xanchor = "left", y = 0.995, yanchor = "top",
+          font = list(size = if (one) 16 else 13)),
+        margin = if (one && !is_mobile()) list(t = 62, b = 40, l = 55, r = 15))
+  })
+
+  # Times as Pacific wall-clock strings, so the series and the selected-time
+  # line sit on the same clock whatever the browser's time zone
+  pt_str <- function(t) format(with_tz(t, "America/Los_Angeles"), "%Y-%m-%d %H:%M:%S")
+  snap_line <- function(t0) {
+    list(list(type = "line", xref = "x", yref = "paper", y0 = 0, y1 = 1,
+              x0 = pt_str(t0), x1 = pt_str(t0),
+              line = list(color = "#333333", width = 1.5, dash = "dot")))
+  }
+
+  # Groundwater elevations at the selected transect's wells over the selected
+  # dates, under its cross section. Drawn once per transect / date range; the
+  # selected-time line moves by proxy (below), so playing doesn't redraw it.
+  output$xsec_ts_plot <- renderPlotly({
+    req(input$top_metric == "transect")
+    tr <- xsec_one()
+    req(tr)
+    df <- filtered_df()
+    codes <- xsec_sites$code[xsec_sites$transect == tr]
+    gw <- df |>
+      filter(category == "Piezometer", code %in% codes) |>
+      mutate(code = as.character(code))
+    validate(need(any(!is.na(gw$gwe_ft_navd88)),
+                  "No groundwater elevations for this transect in the selected dates."))
+    lake <- df |>
+      filter(!is.na(lake_level)) |>
+      distinct(timestamp, lake_level) |>
+      arrange(timestamp)
+
+    # (clicking a time selects it: see the plotly_click observer below)
+    p <- plot_ly(source = "xsec_ts") |>
+      config(displayModeBar = FALSE) |>
+      event_register("plotly_click")
+    if (nrow(lake) > 0) {
+      p <- add_trace(p, x = pt_str(lake$timestamp), y = lake$lake_level,
+                     type = "scatter", mode = "lines",
+                     line = list(color = "#08519c", width = 1.5, dash = "dash"),
+                     name = "Lake level", hoverinfo = "text",
+                     text = sprintf("Clear Lake: %.2f ft", lake$lake_level))
+    }
+    # each well's water temperature, in a panel below
+    show_temp <- any(!is.na(gw$water_temperature))
+    for (s in codes) {
+      d <- gw |> filter(code == s) |> arrange(timestamp) |> downsample_for_plot()
+      if (nrow(d) == 0) next
+      lbl <- sub("^PZ-", "", s)
+      p <- add_trace(p, x = pt_str(d$timestamp), y = d$gwe_ft_navd88,
+                     type = "scatter", mode = "lines",
+                     line = list(color = piezo_colors[[s]], width = 1.5),
+                     name = lbl, legendgroup = s, hoverinfo = "text",
+                     text = sprintf("%s: %.2f ft", site_labels[[s]], d$gwe_ft_navd88))
+      if (show_temp && any(!is.na(d$water_temperature))) {
+        p <- add_trace(p, x = pt_str(d$timestamp), y = d$water_temperature, yaxis = "y2",
+                       type = "scatter", mode = "lines",
+                       line = list(color = piezo_colors[[s]], width = 1.2),
+                       name = paste(lbl, "temp"), legendgroup = s, showlegend = FALSE,
+                       hoverinfo = "text",
+                       text = sprintf("%s: %.1f °F", site_labels[[s]], d$water_temperature))
+      }
+    }
+    axis_title <- function(txt) list(text = txt, font = list(size = 11))
+    # panel subheadings, at the top left of each panel
+    subhead <- function(txt, y) list(
+      x = 0, xref = "paper", xanchor = "left", y = y, yref = "paper", yanchor = "bottom",
+      text = paste0("<b>", txt, "</b>"), showarrow = FALSE, font = list(size = 12))
+    # drag zooms the time axis only (y axes fixed); double-click resets
+    layout(p,
+           shapes = snap_line(isolate(snap_time())),
+           annotations = c(list(subhead("Elevation", 1)),
+                           if (show_temp) list(subhead("Water temperature", 0.34))),
+           hovermode = "x unified",
+           dragmode = "zoom",
+           # dates along the bottom, under the temperature panel
+           xaxis = list(title = "", type = "date", anchor = if (show_temp) "y2" else "y"),
+           yaxis = list(title = axis_title("GW Elev (ft NAVD88)"),
+                        domain = if (show_temp) c(0.42, 1) else c(0, 1),
+                        fixedrange = TRUE,
+                        gridcolor = "rgba(0,0,0,0.08)", zeroline = FALSE),
+           yaxis2 = if (show_temp)
+             list(title = axis_title("Water Temp (°F)"), domain = c(0, 0.34),
+                  anchor = "x", fixedrange = TRUE,
+                  gridcolor = "rgba(0,0,0,0.08)", zeroline = FALSE),
+           legend = list(orientation = "h", x = 1, xanchor = "right", y = 1.02,
+                         yanchor = "bottom", font = list(size = 10)),
+           margin = list(t = 30, b = 30, l = 55, r = 15))
+  })
+
+  observeEvent(snap_time(), {
+    req(input$top_metric == "transect", xsec_one())
+    plotlyProxy("xsec_ts_plot", session) |>
+      plotlyProxyInvoke("relayout", list(shapes = snap_line(snap_time())))
+  })
+
+  # click on the time series: select that time (to the slider's 15-minute
+  # step, within its span). The click's x is a Pacific wall-clock string, as
+  # the series were drawn (pt_str)
+  # (suppressWarnings: event_data() warns until the plot is first drawn)
+  xsec_ts_click <- reactive(suppressWarnings(event_data("plotly_click", source = "xsec_ts")))
+  observeEvent(xsec_ts_click(), {
+    x <- xsec_ts_click()$x[1]
+    req(x)
+    t <- suppressWarnings(lubridate::parse_date_time(
+      x, c("Ymd HMOS", "Ymd HMS", "Ymd HM", "Ymd"), tz = "America/Los_Angeles"))
+    req(!is.na(t))
+    b <- snap_bounds()
+    t <- lubridate::round_date(min(max(t, b[1]), b[2]), "15 minutes")
+    updateSliderInput(session, "snap_time-t", value = t,
+                      timeFormat = "%Y-%m-%d %H:%M")
   })
 
   # Reactive: IDW interpolation at selected time
@@ -1450,6 +1669,7 @@ server <- function(input, output, session) {
   # Output: GW Contour ggplot
   output$gw_contour_plot <- renderPlot({
     req(input$top_metric == "gw_contour")
+    validate_snap_data()
     req(gw_contour_df())
     validate(need(
       any(!is.na(gw_contour_df()$value)),

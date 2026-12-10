@@ -607,6 +607,17 @@ transect_sites <- tribble(
 ) |>
   mutate(transect_pos = row_number(), .by = transect)
 
+# Well at station 0 on each transect (B and C share PZ-B2, so they line up)
+transect_zero <- c(A = "PZ-A2", B = "PZ-B2", C = "PZ-B2")
+
+# "A2" for one transect; "A2 (A), B2 (B, C)" for several
+zero_label <- function(trs) {
+  z <- sub("^PZ-", "", transect_zero[trs])
+  if (length(unique(z)) == 1) return(z[1])
+  paste(vapply(unique(z), \(w) sprintf("%s (%s)", w, paste(trs[z == w], collapse = ", ")),
+               character(1)), collapse = ", ")
+}
+
 # Piezometer positions (ft, NAD83(2011) California State Plane Zone II,
 # EPSG:6418), as in data-raw/idw_precomputed.rds
 site_coords <- tribble(
@@ -628,9 +639,9 @@ site_coords <- tribble(
 # data-raw/prep_transect_profiles.R). Where a transect has a profile, its
 # ground line comes from the profile, and each well's station is its position
 # along the profile line (projected onto the nearest point of it), measured
-# from the transect's first well, so the lakeward extension of the line sits
-# at negative stations. Without one, the ground line joins the surveyed well
-# ground surfaces, and stations are straight-line distances from the first well.
+# from the transect's zero well (transect_zero). Without one, the ground line
+# joins the surveyed well ground surfaces, and stations are straight-line
+# distances from the first well, shifted so the zero well is at 0.
 transect_profile_file <- here::here("data", "transect_profiles.csv")
 transect_profiles <- if (file.exists(transect_profile_file)) {
   readr::read_csv(transect_profile_file, show_col_types = FALSE) |>
@@ -671,17 +682,20 @@ xsec_sites <- transect_sites |>
             by = join_by(name)) |>
   arrange(transect, transect_pos) |>
   mutate(
-    # station of the first well along the profile line
+    # station of the zero well along the profile line
     profile_offset_ft = {
       prof <- transect_profile(transect[1])
-      if (!is.null(prof)) polyline_station(prof$x_ft, prof$y_ft, x_ft[1], y_ft[1]) else 0
+      z <- which(code == transect_zero[[transect[1]]])
+      if (!is.null(prof)) polyline_station(prof$x_ft, prof$y_ft, x_ft[z], y_ft[z]) else 0
     },
     station_ft = {
       prof <- transect_profile(transect[1])
+      z <- which(code == transect_zero[[transect[1]]])
       if (!is.null(prof)) {
         polyline_station(prof$x_ft, prof$y_ft, x_ft, y_ft) - profile_offset_ft
       } else {
-        sqrt((x_ft - x_ft[1])^2 + (y_ft - y_ft[1])^2)
+        d <- sqrt((x_ft - x_ft[1])^2 + (y_ft - y_ft[1])^2)
+        d - d[z]
       }
     }, .by = transect) |>
   select(-name)
@@ -722,29 +736,32 @@ xsec_snapshot <- function(df, t0, window_min = 30) {
   out
 }
 
-# Blue (cold) to red (warm) for water temperature
-temp_palette <- c("#313695", "#4575b4", "#74add1", "#abd9e9", "#e0f3f8",
-                  "#fee090", "#fdae61", "#f46d43", "#d73027", "#a50026")
-
 # Stacked cross-section panels, one per transect, sharing the distance axis.
 #   transects_shown  transect ids, top to bottom
 #   snap             xsec_snapshot() at t0
 #   env              per-well water level range over the selected dates
-#                    (code, lo, hi), drawn as a band behind the water table
-#   color_by_temp    fill markers by water temperature on temp_range
+#                    (code, lo, hi); sets the vertical span (the band it
+#                    used to draw is commented out)
+#   temp_profile     add a small panel on top: water temperature at t0 by
+#                    station, for the first transect shown (meant for the
+#                    single-transect view)
+#   temp_range       that panel's y range (the range over the selected
+#                    dates, so it holds still as the time changes)
+# Stations run from each transect's zero well (transect_zero), on a reversed
+# x axis. The water table is shaded below as the aquifer.
 # The lake level at t0 is a horizontal line, filled in where it is above the
 # ground.
-xsec_plot <- function(transects_shown, snap, env, color_by_temp = FALSE,
+xsec_plot <- function(transects_shown, snap, env, temp_profile = FALSE,
                       temp_range = NULL, mobile = FALSE) {
 
   lake <- attr(snap, "lake_level")
   n <- length(transects_shown)
   gap <- if (n > 1) 0.08 else 0
-  h <- (1 - (n - 1) * gap) / n
+  # room at the top for the temperature panel
+  temp_h <- if (temp_profile) 0.17 else 0
+  avail <- 1 - if (temp_profile) temp_h + 0.09 else 0
+  h <- (avail - (n - 1) * gap) / n
 
-  temp_col <- if (color_by_temp && length(temp_range) == 2 && all(is.finite(temp_range))) {
-    scales::col_numeric(temp_palette, domain = temp_range, na.color = "#bdbdbd")
-  }
   label_of <- function(code) sub("^PZ-", "", code)
 
   # every panel gets the same vertical span (centered on its own data), so
@@ -780,8 +797,8 @@ xsec_plot <- function(transects_shown, snap, env, color_by_temp = FALSE,
     if (nrow(ground) > 0) {
       p <- add_trace(p, x = ground$station_ft, y = ground$elev, xaxis = xa, yaxis = ya,
                      type = "scatter", mode = "lines", fill = "tozeroy",
-                     fillcolor = "rgba(166,134,92,0.18)",
-                     line = list(color = "#8c6d46", width = 1.5,
+                     fillcolor = "rgba(128,128,128,0.18)",
+                     line = list(color = "#707070", width = 1.5,
                                  dash = if (any(ground$from_profile)) "solid" else "dash"),
                      name = if (any(ground$from_profile)) "Ground (terrain)"
                             else "Ground (joined at wells)",
@@ -813,16 +830,17 @@ xsec_plot <- function(transects_shown, snap, env, color_by_temp = FALSE,
                      text = sprintf("Clear Lake level: %.2f ft NAVD88", lake), hoverinfo = "text")
     }
 
-    # range of groundwater levels over the selected dates
-    band <- st |> filter(!is.na(lo), !is.na(hi)) |> arrange(station_ft)
-    if (nrow(band) > 1) {
-      p <- add_trace(p, x = c(band$station_ft, rev(band$station_ft)),
-                     y = c(band$hi, rev(band$lo)), xaxis = xa, yaxis = ya,
-                     type = "scatter", mode = "lines", fill = "toself",
-                     fillcolor = "rgba(66,146,198,0.15)", line = list(width = 0),
-                     name = "Range over selected dates", legendgroup = "band",
-                     showlegend = first, hoverinfo = "skip")
-    }
+    # range of groundwater levels over the selected dates (commented out: too
+    # busy; the aquifer shading below the water table replaces it)
+    # band <- st |> filter(!is.na(lo), !is.na(hi)) |> arrange(station_ft)
+    # if (nrow(band) > 1) {
+    #   p <- add_trace(p, x = c(band$station_ft, rev(band$station_ft)),
+    #                  y = c(band$hi, rev(band$lo)), xaxis = xa, yaxis = ya,
+    #                  type = "scatter", mode = "lines", fill = "toself",
+    #                  fillcolor = "rgba(66,146,198,0.15)", line = list(width = 0),
+    #                  name = "Range over selected dates", legendgroup = "band",
+    #                  showlegend = first, hoverinfo = "skip")
+    # }
 
     # well casings: ground surface down to the transducer, labeled at the top
     p <- add_trace(p,
@@ -838,11 +856,13 @@ xsec_plot <- function(transects_shown, snap, env, color_by_temp = FALSE,
                    textfont = list(size = 10, color = "#555555"),
                    showlegend = FALSE, hoverinfo = "skip")
 
-    # water table at the selected time
+    # water table at the selected time, shaded below (down past the bottom of
+    # the panel) as the saturated aquifer
     wt <- st |> filter(!is.na(elev)) |> arrange(station_ft)
     if (nrow(wt) > 1) {
       p <- add_trace(p, x = wt$station_ft, y = wt$elev, xaxis = xa, yaxis = ya,
                      type = "scatter", mode = "lines",
+                     fill = "tozeroy", fillcolor = "rgba(66,146,198,0.15)",
                      line = list(color = "#2171b5", width = 2.5),
                      name = "Water table at selected time", legendgroup = "wt",
                      showlegend = first, hoverinfo = "skip")
@@ -854,12 +874,8 @@ xsec_plot <- function(transects_shown, snap, env, color_by_temp = FALSE,
       when <- if (!is.na(s$timestamp)) format(s$timestamp, "%b %d %H:%M") else ""
       if (!is.na(s$elev)) {
         y <- s$elev
-        marker <- list(
-          symbol = "circle", size = if (is.null(temp_col)) 12 else 15,
-          # by temperature: fill is the temperature, the ring the well's color
-          color = if (!is.null(temp_col)) temp_col(s$temp) else piezo_colors[[s$code]],
-          line = if (is.null(temp_col)) list(color = "white", width = 1)
-                 else list(color = piezo_colors[[s$code]], width = 2))
+        marker <- list(symbol = "circle", size = 13, color = piezo_colors[[s$code]],
+                       line = list(color = "black", width = 1))
         hover <- paste0(
           "<b>", site_labels[[s$code]], "</b> (", when, ")",
           sprintf("<br>GWE: %.2f ft", s$elev),
@@ -867,7 +883,8 @@ xsec_plot <- function(transects_shown, snap, env, color_by_temp = FALSE,
           if (!is.na(s$temp)) sprintf("<br>Water temp: %.1f °F", s$temp),
           if (!is.na(lake))
             sprintf("<br>Lake − GW: %+.2f ft", lake - s$elev),
-          sprintf("<br>%.0f ft along transect", s$station_ft))
+          sprintf("<br>Station %.0f ft from %s", s$station_ft,
+                  label_of(transect_zero[[tr]])))
       } else if (!is.na(s$timestamp)) {
         # readings near the selected time, but none with water over the sensor
         y <- s$tdx_ft_navd88
@@ -894,11 +911,13 @@ xsec_plot <- function(transects_shown, snap, env, color_by_temp = FALSE,
     # axes
     vals <- panel_vals[[k]]
     mid <- if (any(is.finite(vals))) mean(range(vals, na.rm = TRUE)) else 0
-    top <- 1 - (k - 1) * (h + gap)
+    top <- avail - (k - 1) * (h + gap)
     layout_args[[if (k == 1) "xaxis" else paste0("xaxis", k)]] <- c(
       list(anchor = ya, domain = c(0, 1), zeroline = FALSE,
+           autorange = "reversed",
            gridcolor = "rgba(0,0,0,0.08)",
-           title = if (k == n) list(text = "Distance along transect from its first well (ft)",
+           title = if (k == n) list(text = paste0("Station (ft) from ",
+                                                  zero_label(transects_shown)),
                                     standoff = 4) else ""),
       if (k > 1) list(matches = "x"))
     layout_args[[if (k == 1) "yaxis" else paste0("yaxis", k)]] <- list(
@@ -907,7 +926,7 @@ xsec_plot <- function(transects_shown, snap, env, color_by_temp = FALSE,
       title = list(text = "Elev (ft)", standoff = 4, font = list(size = 11)))
 
     # panel title, with the head difference from the lake to the first well
-    first_well <- st |> slice_min(station_ft, n = 1, with_ties = FALSE)
+    first_well <- st |> slice_min(transect_pos, n = 1, with_ties = FALSE)
     summary <- if (is.na(lake) || is.na(first_well$elev)) {
       ""
     } else {
@@ -915,27 +934,63 @@ xsec_plot <- function(transects_shown, snap, env, color_by_temp = FALSE,
       sprintf("lake − %s: %+.2f ft (%s)", label_of(first_well$code), dh,
               if (dh > 0) "lake above GW" else "GW above lake")
     }
+    # (with the temperature panel this is the single-transect view, whose
+    # heading names the transect, so the panel is just "Elevation")
+    panel_name <- if (temp_profile) "Elevation" else
+      paste0(transects[[tr]], " (", paste(label_of(st$code), collapse = "–"), ")")
     annotations[[k]] <- list(
       x = 0, xref = "paper", xanchor = "left",
       y = top, yref = "paper", yanchor = "bottom",
-      text = paste0("<b>", transects[[tr]], " (",
-                    paste(label_of(st$code), collapse = "–"), ")</b>  ",
+      text = paste0("<b>", panel_name, "</b>  ",
                     "<span style='color:#666'>", summary, "</span>"),
       showarrow = FALSE, font = list(size = if (mobile) 10 else 12))
   }
 
-  # temperature color bar, from an invisible trace (it needs real coordinates,
-  # or plotly drops it, color bar and all)
-  if (!is.null(temp_col)) {
-    y1 <- layout_args$yaxis$range
-    p <- add_trace(p, x = c(0, 0), y = rep(mean(y1), 2), type = "scatter", mode = "markers",
-                   marker = list(color = temp_range, cmin = temp_range[1], cmax = temp_range[2],
-                                 colorscale = lapply(seq_along(temp_palette), \(i)
-                                   list((i - 1) / (length(temp_palette) - 1), temp_palette[i])),
-                                 showscale = TRUE, size = 1, opacity = 0,
-                                 colorbar = list(title = list(text = "°F"), len = 0.5,
-                                                 thickness = 12, y = 0.5)),
-                   showlegend = FALSE, hoverinfo = "skip")
+  # temperature panel on top: water temperature at t0 along the (first)
+  # transect, on the same station axis -- a line through the wells' dots
+  if (temp_profile) {
+    tr <- transects_shown[1]
+    xa <- paste0("x", n + 1)
+    ya <- paste0("y", n + 1)
+    tp <- xsec_sites |>
+      filter(transect == tr) |>
+      left_join(snap, by = join_by(code)) |>
+      filter(!is.na(temp)) |>
+      arrange(station_ft)
+    if (nrow(tp) > 1) {
+      p <- add_trace(p, x = tp$station_ft, y = tp$temp, xaxis = xa, yaxis = ya,
+                     type = "scatter", mode = "lines",
+                     line = list(color = "#555555", width = 1.5),
+                     showlegend = FALSE, hoverinfo = "skip")
+    }
+    for (i in seq_len(nrow(tp))) {
+      p <- add_trace(p, x = tp$station_ft[i], y = tp$temp[i], xaxis = xa, yaxis = ya,
+                     type = "scatter", mode = "markers",
+                     marker = list(symbol = "circle", size = 11,
+                                   color = piezo_colors[[tp$code[i]]],
+                                   line = list(color = "black", width = 1)),
+                     showlegend = FALSE, hoverinfo = "text",
+                     text = sprintf("<b>%s</b><br>Water temp: %.1f °F",
+                                    site_labels[[tp$code[i]]], tp$temp[i]))
+    }
+    yr <- if (length(temp_range) == 2 && all(is.finite(temp_range))) {
+      pad <- max(0.5, diff(temp_range) * 0.15)
+      temp_range + c(-pad, pad)
+    }
+    layout_args[[paste0("xaxis", n + 1)]] <- list(
+      anchor = ya, domain = c(0, 1), matches = "x", autorange = "reversed",
+      showticklabels = FALSE,
+      zeroline = FALSE, gridcolor = "rgba(0,0,0,0.08)")
+    layout_args[[paste0("yaxis", n + 1)]] <- c(
+      list(anchor = xa, domain = c(1 - temp_h, 1), fixedrange = TRUE,
+           zeroline = FALSE, gridcolor = "rgba(0,0,0,0.08)", nticks = 4,
+           title = list(text = "°F", standoff = 4, font = list(size = 11))),
+      if (!is.null(yr)) list(range = yr))
+    annotations[[n + 1]] <- list(
+      x = 0, xref = "paper", xanchor = "left",
+      y = 1, yref = "paper", yanchor = "bottom",
+      text = "<b>Water temperature</b>",
+      showarrow = FALSE, font = list(size = if (mobile) 10 else 12))
   }
 
   do.call(layout, c(list(p), layout_args, list(
