@@ -1,0 +1,164 @@
+# Spec: KuhlaʼNapo lightweight public data view and pipeline cleanup
+Source: [intent.md](intent.md) (accepted 2026-12-10, from commit a13e8ee). Author: Sadie Gill and Skyler Lewis, FlowWest. Status: draft.
+
+## Summary
+A static web page, rebuilt daily and embedded on the Lake County Land Trust's Wix page as a single iframe. It shows a map of the monitoring locations linked to two plots, streamgage depth and groundwater elevation with lake level, so community members and donors can see quickly how water on the preserve is behaving. The page links to the full Shiny dashboard. Behind both views, the pipeline is restructured so cleaning runs once a day in CI and both read the same cleaned output. Everything except the shared rhydrovu functions lives in the single kuhlanapo-gage-dashboard repository.
+
+## Requirements
+
+**Public view: content**
+1. The page shows one map and two time-series plots, Streamgages and Groundwater.
+2. The map shows the preserve boundary, the stream channels, and every plotted location: 3 streamgages (MC-01 to MC-03) and 10 piezometers (PZ-A1 to PZ-C3).
+3. The Streamgages plot shows water depth (ft) per gage, with dry periods as zero and missing data as a gap.
+4. The Groundwater plot shows groundwater elevation per piezometer with the Clear Lake level band (USGS 11450000), on a ft NAVD88 axis with a secondary ft Rumsey axis.
+5. Piezometer gaps (not yet downloaded, dry well, masked readings) show as gaps, never as interpolated lines or flatlines.
+6. The Groundwater plot suppresses the daily cycle using the same logic as the Shiny app's `?smooth` view.
+7. Each plot shows "Data through <date>". The Groundwater plot explains periodic field downloads when its data is more than 14 days older than the streamgage data.
+8. Each plot has a short plain-language caption stating its takeaway from the intent.
+9. Dates and times are in Pacific time. Location names, standard colors, units, and datum labels match the Shiny app and project reports.
+10. The page links to the full Shiny dashboard (`https://flowwest.shinyapps.io/kuhlanapo-gage-dashboard/`), opening it in a new tab.
+
+**Public view: default time window**
+11. Streamgages: the window ends at the latest streamgage reading and covers 30 days if any gage had depth > 0 in those 30 days, otherwise 12 months.
+12. Groundwater: the window ends at the latest piezometer reading and covers 12 months, or the full record if shorter.
+13. The only interactions are tooltips, map–plot linking, and the link to the full dashboard. There are no controls for time window, variable, or plot options.
+
+**Public view: linking and labels**
+14. Hovering or tapping a map location highlights its line and dims the others, and the reverse. Moving off or tapping elsewhere clears it.
+15. Each map marker matches its line's color, and streamgages and piezometers have different marker shapes.
+16. Every marker and every line carries its short code (for example MC-01, PZ-B2) as a text label.
+
+**Public view: performance and embedding**
+17. The page shows the map and both plots within 2 s on typical desktop broadband, with under 1 MB transferred (compressed, not counting basemap tiles).
+18. The page is served over HTTPS at a stable URL from free hosting.
+19. As a single Wix embed, the page fills the embed box at any width and fits within the box heights set for Wix's desktop and mobile layouts.
+20. If the data can't load, the page shows a short message instead of empty plots.
+21. The page contains no credentials and calls no HydroVu, USGS, or Shiny endpoints at view time.
+
+**Pipeline**
+22. One scheduled daily job (about 8 AM PT) fetches HydroVu (streamgages and piezometers) and USGS lake level, builds the cleaned dataset, and rebuilds and deploys the page.
+23. A manual refresh runs the same job on demand, queued with the scheduled run. No data is published from a local machine.
+24. The cleaned dataset comes from the existing cleaning logic, which exists exactly once (KuhlaʼNapo pipeline here, troll QA functions in rhydrovu).
+25. Cleaning drops readings timestamped before the network's December 2025 deployment.
+26. For the same raw data, the cleaned dataset matches what the current Shiny app builds at startup.
+27. The Shiny app reads the published cleaned dataset (including the smoothed series for `?smooth`) instead of cleaning at startup, and its UI and URL parameters behave as today.
+28. The report figures (`report_figures.Rmd`) are unchanged by the restructuring.
+29. A failed fetch or build leaves the previously published data and page live.
+30. A failed run notifies a named FlowWest person.
+31. Fetch errors for individual locations are logged, not silently dropped.
+32. Publishing data adds nothing to the git repository's history.
+33. rhydrovu changes are backwards compatible, or are evaluated against butte-creek-gage-dashboard and whychusModel before merging.
+
+## Design
+
+### Overview
+```
+HydroVu API ─┐                     ┌─> cleaned dataset (release asset) ─> Shiny app (reads, no cleaning)
+USGS API ────┼─> daily workflow ───┤
+             │   fetch → clean     └─> public extracts (JSON) ─> static page (GitHub Pages) ─> Wix iframe
+(NLDAS: separate workflow, publishes its own release asset)
+```
+
+### Pipeline
+- **One workflow, one writer.** A single workflow replaces the HydroVu and USGS workflows. It runs fetch, build, and deploy in order and publishes once, which removes today's three-writer race, the rebase-retry loops, and the duplicated PT-hour gating. Manual runs go through the same workflow and concurrency group (R23). The NLDAS workflow stays separate, because the page doesn't use precipitation; only its publish target changes.
+- **Storage: GitHub release assets instead of the `data` branch.** The raw files (HydroVu, lake level, precipitation) and the cleaned dataset are kept as overwritten assets of one release (for example `data-latest`). Shiny, the build step, and local work read stable `releases/download/...` URLs.
+  - *Why:* in 11 months the `data` branch has collected 1,141 commits and about 1.9 GB, because compressed RDS files don't delta-compress, so every daily commit adds a near-full copy (about 11 MB today). Every default clone downloads all of it. Release assets are free, public, add no history (R32), and need no new credentials.
+  - *Losing history is acceptable:* HydroVu and USGS remain the sources of truth, and the raw files can be rebuilt with a full fetch.
+  - *Rejected:*
+    - Force-pushing a one-commit branch: it rewrites a shared branch daily.
+    - Git LFS: the free bandwidth of about 1 GB a month would be used up by Shiny downloads.
+    - Actions artifacts: they expire.
+    - The Pages site: it would expose internal raw data publicly.
+    - S3 or PostgreSQL: new credentials and cost (concern 4).
+- **Fetch.** Piezometers are fetched daily (concern 3). All KuhlaʼNapo piezometers are manually downloaded trolls with no telemetry, so most days their fetch returns nothing. New field downloads appear in both views at the next run.
+- **Build.** Runs the cleaning logic with and without smoothing and publishes one cleaned dataset holding both variants as columns, plus the page's extracts. Measured on the 2026-10-14 data (1.37 M raw rows):
+  - Shiny's startup work today is about 7 s to read the raw file plus about 14 s to clean.
+  - The cleaned dataset is about 317 k rows, 12.9 MB, and reads in 0.4 s.
+  - In CI the build adds well under a minute.
+- **Shiny app.** Its data layer shrinks to downloading and caching one file. The pivoted data it hands to the UI keeps the same structure, so the UI doesn't change. Cold start and memory use both drop.
+- **Public extracts.** One file per plot, already cut to the default window (R11, R12) in R at build time, and downsampled (streamgages 15-min for 30 days or hourly for 12 months; groundwater hourly) with gaps kept as breaks. A metadata file carries labels, colors, coordinates, "data through" dates, and window bounds. Measured: 23 KB and 57 KB gzipped for the 12-month extracts, so R17's budget goes mostly to libraries.
+- **Map layers.** The GeoJSON layers come from the existing map app ([FlowWest/kuulanapo-restoration-map](https://github.com/FlowWest/kuulanapo-restoration-map)) and move into this repository as the map's single source:
+  - the project boundary;
+  - the stream lines, which show the mainstem, West Branch, Secondary Channel and canal, so the bifurcation behind the streamgage takeaway is visible;
+  - the surveyed piezometer locations;
+  - the approximate streamgage locations.
+- **Local work.** The report and the app's local mode get their data by downloading the release assets, not from a checkout of the `data` branch.
+
+### Public page
+- Static HTML, CSS, and JavaScript, with Leaflet for the map and a small charting library (for example uPlot, about 50 KB) instead of Plotly.js (about 3.5 MB). *Reason:* R17.
+- No JS build toolchain. The existing map app (React, react-leaflet, Tailwind, Vite) contributes its data and styling: the GeoJSON layers, the Esri World Light Gray Canvas basemap, the cased blue stream lines, and the piezometer colors (already the same as `global.R`). All of that works in plain Leaflet, and leaving out Node keeps CI R-only. Its default blue gage pins are replaced by the standard gage colors.
+- Layout: the map and two stacked plots, each with its caption and "data through" line, plus the full-dashboard link. The Wix embed code sizes the iframe to 100% of the embed box, and the page's own CSS adapts to width. Height is fixed in the Wix editor and can't be changed from inside Wix's sandboxed embed, so the layout is designed to the chosen desktop and mobile heights (concern 1).
+- Linking: one shared "highlighted location" state drives marker and line styling. The plots don't share an x-axis, because their windows differ.
+- Labels: each line is labeled with its short code at its last point, nudged apart where labels would overlap. *Reason:* the codes are short so they can be labeled directly, which keeps the standard colors usable even where some are hard to tell apart.
+- Captions describe the general pattern in fixed, hand-written text. They aren't sentences generated from current data, so they stay accurate in any season and don't depend on how recent the data is. Whether to fill a few current numbers into the text is an open question.
+
+### Hosting
+- After go-live there are two public views of the same cleaned data:
+  - **Lightweight:** `https://flowwest.github.io/kuhlanapo-gage-dashboard/` (GitHub Pages), embedded on the Wix page in place of the three current iframes.
+  - **Full-featured:** `https://flowwest.shinyapps.io/kuhlanapo-gage-dashboard/`, unchanged in function.
+- The Pages URL follows the repository name. GitHub doesn't redirect Pages URLs after a rename, so renaming the repository would break the embed.
+- **Single repository.** The page source lives in kuhlanapo-gage-dashboard with the pipeline and the Shiny app, and is kept out of the Shiny bundle. Extracts are generated into each Pages deployment and never committed. *Reasons:*
+  - The R code that writes the extract format and the JS that reads it change in one pull request.
+  - The daily job builds and deploys with no cross-repo trigger or token.
+  - The page can't fetch release assets at view time. As verified on 2026-12-10, release downloads send no `Access-Control-Allow-Origin` header, so browsers block them. R isn't affected by CORS.
+- Pages sends `Cache-Control: max-age=600`, so a deploy reaches visitors within about 10 minutes. The repository is public, and Pages isn't enabled yet.
+- *Not chosen:*
+  - A separate repository. Worth revisiting only if the page gains its own toolchain or maintainers.
+  - A Wix custom element. It needs a Premium plan and a connected domain, for little gain over an iframe.
+
+### Code placement
+| Where | What |
+|---|---|
+| rhydrovu (additive only) | The troll QA functions (`submerged_depth_ft()`, `wet_state()`, `clean_piezo_depth()`, `remove_diurnal()`). An incremental file-sync helper for the load, compute-windows, fetch, append, and save pattern duplicated today in this repo and butte-creek-gage-dashboard. String-factoring storage helpers. A warning for unknown `parameter_id`s. |
+| This repository, shared by both views | Site and sensor metadata, survey values, colors, map layers, the KuhlaʼNapo cleaning pipeline (`build_df_pivot()`), and the daily build. |
+| Public page only | Window extraction and downsampling for display, page code, captions. |
+| Shiny app only | Its existing UI and the simplified data loader. |
+
+The troll QA functions move because they apply to In-Situ trolls in general. Their KuhlaʼNapo-tuned defaults (wet/dry thresholds, jump threshold, plateau step, 18 ft ceiling) become documented arguments, and the KuhlaʼNapo pipeline passes its values explicitly so other projects don't inherit them by accident. rhydrovu gets tests that reproduce the current KuhlaʼNapo output, and adds `data.table` as a dependency. Since cleaning runs only in CI, the deployed Shiny app doesn't need rhydrovu.
+
+### Transition
+The old and new pipelines run in parallel until the Shiny app has switched to release assets and the cleaned-dataset match (R26) is confirmed, so the deployed app never loses its data source. The Land Trust reviews a preview of the page before the Wix embed is swapped (see Open questions). The `data` branch is retired last (concern 4).
+
+## Policy conformance
+- **Org policy skills:** none were available in this session for brand, security, compliance, or accessibility.
+- **Project symbology standard (intent constraint):** colors, site labels, units, the Rumsey secondary axis, and the lake band come from `global.R` and the Shiny app (R9). Because some standard colors are hard to tell apart, every line and marker carries its short code (R16).
+- **Security:** HydroVu and USGS credentials stay in GitHub Actions secrets. The page is static and holds only data already public through the Shiny app (R21).
+- **Data visualization practice:** the session's dataviz guidance was applied for legibility: direct labels, map–plot linking, and gaps shown as gaps.
+
+## Flagged concerns
+1. **Fixed embed height.** The page can adapt to the Wix box's width, but the box height is set in the Wix editor (separately for desktop and mobile), and nothing inside the embed can change it. It's also unconfirmed whether the Land Trust's editor (classic Wix or Wix Studio) allows a percentage-width box. *Owner:* FlowWest and the Land Trust's page editor. *Options:* agreed fixed heights (assumed), or the custom element if the Land Trust already meets its requirements.
+2. **Wet/dry window rule.** The thresholds in R11 and R12 (30 days, depth > 0, 12 months) are proposals. *Owner:* product owner.
+3. **Daily piezometer fetches.** `UPDATE_PIEZOMETERS` is currently `FALSE`. Butte Creek also fetches its manual trolls by hand, but partly because it then refits its groundwater models, and KuhlaʼNapo has none. The remaining risk is run time if the rhydrovu `startTime` fix doesn't hold for PZ-B3 and PZ-C3, so a full daily run should be timed before the transition. *Owner:* FlowWest (Skyler). *Options:* fetch daily (recommended), or fetch piezometers only on manual runs (R23).
+4. **Retiring the `data` branch, and the PostgreSQL plan.** Deleting the branch stops new clones from downloading its 1.9 GB, but it can't be undone. GitHub may keep the objects until its own cleanup runs, and existing clones keep their copies. An earlier plan to move storage to PostgreSQL may still be active; if so, it would replace release assets rather than add to them. *Owner:* FlowWest. *Options:* delete the branch after the transition (recommended), freeze it as an archive, or revive the database plan (bigger scope).
+5. **Retiring the existing map app.** After go-live, `kuulanapo-restoration-map.vercel.app` is no longer embedded. *Owner:* product owner. *Options:* take it down, or leave it up.
+6. **Cleaning changes take effect at the next run.** Changes to cleaning code or survey values reach the Shiny app after the next daily or manual run, not on app restart, and the app depends on the build succeeding. *Owner:* FlowWest engineering. Probably acceptable, with the manual run (R23) documented.
+
+## Assumptions
+- The two current Shiny embeds are the `mode=stage` (depth) and `mode=piezo` (GW Elevation) views.
+- The page shows groundwater elevation, not depth to groundwater, because the takeaway compares groundwater with lake level.
+- Temperature, precipitation, depth to groundwater, and water surface elevation aren't shown.
+- The USGS lake gage is off the preserve and isn't on the map. The lake band is labeled as Clear Lake at Lakeport.
+- GitHub Pages under FlowWest's organization is an acceptable host for the Land Trust, with no custom domain.
+- Hourly downsampling of the smoothed groundwater series is visually faithful at a 12-month scale.
+- R17's targets (2 s, 1 MB) stand in for the intent's "without waiting".
+- The 14-day staleness threshold in R7 suits the irregular field-download history.
+- FlowWest writes the captions and the Land Trust reviews them.
+- No formal accessibility standard applies. The baseline is direct labels, readable text sizes, a page title, and a text alternative for the plots.
+- The map app's streamgage coordinates (marked approximate) are good enough unless surveyed coordinates exist.
+- The Esri basemap's terms allow this use (a public nonprofit page with attribution and no ArcGIS account). To be confirmed.
+- rhydrovu changes can all be additive, so no other projects need evaluating.
+
+## Open questions
+- **Does the Land Trust need to formally sign off before go-live?** Carried forward. FlowWest (product owner) to ask the Land Trust. The proposed default is a preview link plus the caption text.
+- **Is there a go-live date?** Carried forward. Product owner, with the Land Trust.
+- **Should captions include current numbers?** Hand-written captions can't go wrong as the data changes, but they never cite current values. The alternative is fixed sentences with a few numbers computed at build time (for example "Over the past year, groundwater at the wells ranged from X to Y ft"). That is more current, but it's more work and gives the Land Trust less control over the wording. Product owner, with the Land Trust.
+
+## Out of scope
+- Plot options beyond each plot's default view: date pickers, metric switches, toggles.
+- Variables the plots don't use: temperature, precipitation, depth to groundwater, water surface elevation.
+- For now: the groundwater contour map and the transect cross-section figures.
+- Changes to the Shiny app's front end.
+- Changes to the NLDAS pipeline beyond where it publishes.
+- A custom domain and analytics.
+- Taking down the existing map app (a decision, concern 5, not part of this work).
+- Migrating storage to a database (concern 4).

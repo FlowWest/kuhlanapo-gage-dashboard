@@ -1,5 +1,5 @@
 # Intent: KuhlaʼNapo lightweight public data view and pipeline cleanup
-Authors: Sadie Gill and Skyler Lewis, FlowWest. Status: draft.
+Authors: Sadie Gill and Skyler Lewis, FlowWest. Status: accepted.
 
 ## Problem
 The Lake County Land Trust's KuhlaʼNapo restoration page shows monitoring data in three iframes: two plot views from FlowWest's Shiny app (default views set by URL parameters) and a map from a separately hosted TypeScript/Leaflet app. The Shiny app's cold start delays the plots by roughly 10 to 20 seconds (estimated, not timed). The plots offer more detail and options than the audience needs, and because the map is separate, visitors can't easily tell which line belongs to which location. Behind the scenes, the data pipeline that feeds the Shiny app is inelegant and potentially overcomplicated.
