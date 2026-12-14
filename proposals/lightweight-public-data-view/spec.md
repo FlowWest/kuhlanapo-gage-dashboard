@@ -18,10 +18,10 @@ A static web page, rebuilt daily and embedded on the Lake County Land Trust's Wi
 9. Dates and times are in Pacific time. Location names, standard colors, units, and datum labels match the Shiny app and project reports.
 10. The page links to the full Shiny dashboard (`https://flowwest.shinyapps.io/kuhlanapo-gage-dashboard/`), opening it in a new tab.
 
-**Public view: default time window**
+**Public view: time window**
 11. Streamgages: the window ends at the latest streamgage reading and covers 30 days if any gage had depth > 0 in those 30 days, otherwise 12 months.
 12. Groundwater: the window ends at the latest piezometer reading and covers 12 months, or the full record if shorter.
-13. The only interactions are tooltips, map–plot linking, and the link to the full dashboard. There are no controls for time window, variable, or plot options.
+13. Each plot has a time window control with six presets: 1d, 7d, 30d, 12m, Water Year to Date, and All Data. Windows end at that plot's latest reading (as in R11 and R12). Water Year to Date starts on the most recent 1 October (the water year start) on or before that reading. All Data starts at the first reading after the December 2025 deployment. The defaults are the windows in R11 and R12. The page has no other controls (no variable or plot options). Interactions are otherwise tooltips, map–plot linking, and the link to the full dashboard.
 
 **Public view: linking and labels**
 14. Hovering or tapping a map location highlights its line and dims the others, and the reverse. Moving off or tapping elsewhere clears it.
@@ -36,7 +36,7 @@ A static web page, rebuilt daily and embedded on the Lake County Land Trust's Wi
 21. The page contains no credentials and calls no HydroVu, USGS, or Shiny endpoints at view time.
 
 **Pipeline**
-22. One scheduled daily job (about 8 AM PT) fetches HydroVu (streamgages and piezometers) and USGS lake level, builds the cleaned dataset, and rebuilds and deploys the page.
+22. One scheduled daily job (about 8:10 AM PT, shortly after the 8 AM telemetry upload) fetches HydroVu (streamgages and piezometers) and USGS lake level, builds the cleaned dataset, and rebuilds and deploys the page.
 23. A manual refresh runs the same job on demand, queued with the scheduled run. No data is published from a local machine.
 24. The cleaned dataset comes from the existing cleaning logic, which exists exactly once (KuhlaʼNapo pipeline here, troll QA functions in rhydrovu).
 25. Cleaning drops readings timestamped before the network's December 2025 deployment.
@@ -69,14 +69,14 @@ USGS API ────┼─> daily workflow ───┤
     - Git LFS: the free bandwidth of about 1 GB a month would be used up by Shiny downloads.
     - Actions artifacts: they expire.
     - The Pages site: it would expose internal raw data publicly.
-    - S3 or PostgreSQL: new credentials and cost (concern 4).
+    - S3: new credentials and cost.
 - **Fetch.** Piezometers are fetched daily (concern 3). All KuhlaʼNapo piezometers are manually downloaded trolls with no telemetry, so most days their fetch returns nothing. New field downloads appear in both views at the next run.
 - **Build.** Runs the cleaning logic with and without smoothing and publishes one cleaned dataset holding both variants as columns, plus the page's extracts. Measured on the 2026-10-14 data (1.37 M raw rows):
   - Shiny's startup work today is about 7 s to read the raw file plus about 14 s to clean.
   - The cleaned dataset is about 317 k rows, 12.9 MB, and reads in 0.4 s.
   - In CI the build adds well under a minute.
 - **Shiny app.** Its data layer shrinks to downloading and caching one file. The pivoted data it hands to the UI keeps the same structure, so the UI doesn't change. Cold start and memory use both drop.
-- **Public extracts.** One file per plot, already cut to the default window (R11, R12) in R at build time, and downsampled (streamgages 15-min for 30 days or hourly for 12 months; groundwater hourly) with gaps kept as breaks. A metadata file carries labels, colors, coordinates, "data through" dates, and window bounds. Measured: 23 KB and 57 KB gzipped for the 12-month extracts, so R17's budget goes mostly to libraries.
+- **Public extracts.** One file per plot, holding the full cleaned record at display resolution so every window preset (R13) works without another request: streamgages hourly, plus 15-minute readings for the most recent 30 days; groundwater hourly. Gaps are kept as breaks. The default window (R11, R12) is computed by the page from the data's own end date. The exact split is a plan detail. A metadata file carries labels, colors, coordinates, "data through" dates, and window bounds. Measured: 23 KB and 57 KB gzipped for the 12-month extracts, so R17's budget goes mostly to libraries; the full-record extracts are expected to be only modestly larger, to be confirmed in the plan.
 - **Map layers.** The GeoJSON layers come from the existing map app ([FlowWest/kuulanapo-restoration-map](https://github.com/FlowWest/kuulanapo-restoration-map)) and move into this repository as the map's single source:
   - the project boundary;
   - the stream lines, which show the mainstem, West Branch, Secondary Channel and canal, so the bifurcation behind the streamgage takeaway is visible;
@@ -97,7 +97,7 @@ USGS API ────┼─> daily workflow ───┤
   - **Lightweight:** `https://flowwest.github.io/kuhlanapo-gage-dashboard/` (GitHub Pages), embedded on the Wix page in place of the three current iframes.
   - **Full-featured:** `https://flowwest.shinyapps.io/kuhlanapo-gage-dashboard/`, unchanged in function.
 - The Pages URL follows the repository name. GitHub doesn't redirect Pages URLs after a rename, so renaming the repository would break the embed.
-- **Single repository.** The page source lives in kuhlanapo-gage-dashboard with the pipeline and the Shiny app, and is kept out of the Shiny bundle. Extracts are generated into each Pages deployment and never committed. *Reasons:*
+- **Single repository.** The page source lives in kuhlanapo-gage-dashboard with the pipeline and the Shiny app, and is kept out of the Shiny bundle by listing its directory in `.rscignore`, as `scripts` and `.github` already are. That needs confirming with a test deploy to a dev app, per the standing rule to ask before touching prod. Extracts are generated into each Pages deployment and never committed. *Reasons:*
   - The R code that writes the extract format and the JS that reads it change in one pull request.
   - The daily job builds and deploys with no cross-repo trigger or token.
   - The page can't fetch release assets at view time. As verified on 2026-12-10, release downloads send no `Access-Control-Allow-Origin` header, so browsers block them. R isn't affected by CORS.
@@ -111,16 +111,16 @@ USGS API ────┼─> daily workflow ───┤
 |---|---|
 | rhydrovu (additive only) | The troll QA functions (`submerged_depth_ft()`, `wet_state()`, `clean_piezo_depth()`, `remove_diurnal()`). An incremental file-sync helper for the load, compute-windows, fetch, append, and save pattern duplicated today in this repo and butte-creek-gage-dashboard. String-factoring storage helpers. A warning for unknown `parameter_id`s. |
 | This repository, shared by both views | Site and sensor metadata, survey values, colors, map layers, the KuhlaʼNapo cleaning pipeline (`build_df_pivot()`), and the daily build. |
-| Public page only | Window extraction and downsampling for display, page code, captions. |
+| Public page only | Downsampling for display, window presets, page code, captions (text drafted in plan.md for Land Trust review). |
 | Shiny app only | Its existing UI and the simplified data loader. |
 
-The troll QA functions move because they apply to In-Situ trolls in general. Their KuhlaʼNapo-tuned defaults (wet/dry thresholds, jump threshold, plateau step, 18 ft ceiling) become documented arguments, and the KuhlaʼNapo pipeline passes its values explicitly so other projects don't inherit them by accident. rhydrovu gets tests that reproduce the current KuhlaʼNapo output, and adds `data.table` as a dependency. Since cleaning runs only in CI, the deployed Shiny app doesn't need rhydrovu.
+The troll QA functions move because they apply to In-Situ trolls in general. Their KuhlaʼNapo-tuned defaults (wet/dry thresholds, jump threshold, plateau step, 18 ft ceiling) become documented arguments, and the KuhlaʼNapo pipeline passes its values explicitly so other projects don't inherit them by accident. rhydrovu gets tests that reproduce the current KuhlaʼNapo output, and adds `data.table` as a dependency. Since cleaning runs only in CI, the deployed Shiny app doesn't need rhydrovu. The functions that are specific to this project stay here for now (`build_df_pivot()`); moving more of them into rhydrovu is a later option if Butte Creek turns out to share them. The parts of rhydrovu most exposed to this refactor are the fetch, compute-windows, and append helpers (if the file-sync helper replaces their use here) and the package's dependencies (`data.table` is new). Since all changes are additive and existing function signatures don't change, the other projects shouldn't notice, and the existing helpers get tests before anything is refactored.
 
 ### Transition
 The old and new pipelines run in parallel until the Shiny app has switched to release assets and the cleaned-dataset match (R26) is confirmed, so the deployed app never loses its data source. The Land Trust reviews a preview of the page before the Wix embed is swapped (see Open questions). The `data` branch is retired last (concern 4).
 
 ## Policy conformance
-- **Org policy skills:** none were available in this session for brand, security, compliance, or accessibility.
+- **Org policy skills:** none were available in this session for brand, security, compliance, or accessibility. The draft FlowWest standards (https://github.com/FlowWest/flowwest-standards) exist; the spec has not yet been reviewed against them.
 - **Project symbology standard (intent constraint):** colors, site labels, units, the Rumsey secondary axis, and the lake band come from `global.R` and the Shiny app (R9). Because some standard colors are hard to tell apart, every line and marker carries its short code (R16).
 - **Security:** HydroVu and USGS credentials stay in GitHub Actions secrets. The page is static and holds only data already public through the Shiny app (R21).
 - **Data visualization practice:** the session's dataviz guidance was applied for legibility: direct labels, map–plot linking, and gaps shown as gaps.
@@ -129,9 +129,10 @@ The old and new pipelines run in parallel until the Shiny app has switched to re
 1. **Fixed embed height.** The page can adapt to the Wix box's width, but the box height is set in the Wix editor (separately for desktop and mobile), and nothing inside the embed can change it. It's also unconfirmed whether the Land Trust's editor (classic Wix or Wix Studio) allows a percentage-width box. *Owner:* FlowWest and the Land Trust's page editor. *Options:* agreed fixed heights (assumed), or the custom element if the Land Trust already meets its requirements.
 2. **Wet/dry window rule.** The thresholds in R11 and R12 (30 days, depth > 0, 12 months) are proposals. *Owner:* product owner.
 3. **Daily piezometer fetches.** `UPDATE_PIEZOMETERS` is currently `FALSE`. Butte Creek also fetches its manual trolls by hand, but partly because it then refits its groundwater models, and KuhlaʼNapo has none. The remaining risk is run time if the rhydrovu `startTime` fix doesn't hold for PZ-B3 and PZ-C3, so a full daily run should be timed before the transition. *Owner:* FlowWest (Skyler). *Options:* fetch daily (recommended), or fetch piezometers only on manual runs (R23).
-4. **Retiring the `data` branch, and the PostgreSQL plan.** Deleting the branch stops new clones from downloading its 1.9 GB, but it can't be undone. GitHub may keep the objects until its own cleanup runs, and existing clones keep their copies. An earlier plan to move storage to PostgreSQL may still be active; if so, it would replace release assets rather than add to them. *Owner:* FlowWest. *Options:* delete the branch after the transition (recommended), freeze it as an archive, or revive the database plan (bigger scope).
+4. **Retiring the `data` branch.** Deleting the branch stops new clones from downloading its 1.9 GB, but it can't be undone. GitHub may keep the objects until its own cleanup runs, and existing clones keep their copies. *Owner:* FlowWest. *Options:* delete the branch after the transition (recommended), or freeze it as an archive. A third option, suggested in review: rename this repository to `kuhlanapo-gage-dashboard-old`, then create a new `kuhlanapo-gage-dashboard` from main. The Pages URL keeps its current address (`flowwest.github.io/kuhlanapo-gage-dashboard/`), and the old repository and its `data` branch stay intact as the archive, so nothing running today is disrupted during the transition. The costs: the new repository needs the workflows, secrets, and Pages setting recreated; the deployed Shiny app reads its data from raw URLs under the current repository name, so it must be redeployed pointing at the new release assets before the new repository takes the name (GitHub redirects the old name only until another repository reuses it); and existing links and clones of the old name stop redirecting at that point. Open issues and pull requests stay with the old repository.
 5. **Retiring the existing map app.** After go-live, `kuulanapo-restoration-map.vercel.app` is no longer embedded. *Owner:* product owner. *Options:* take it down, or leave it up.
 6. **Cleaning changes take effect at the next run.** Changes to cleaning code or survey values reach the Shiny app after the next daily or manual run, not on app restart, and the app depends on the build succeeding. *Owner:* FlowWest engineering. Probably acceptable, with the manual run (R23) documented.
+7. **Time window presets go beyond the intent.** intent.md puts plot options beyond each plot's default view out of scope. Review of this spec found that a visitor can't look back at a different season without some control, so R13 adds a set of window presets. *Owner:* product owner. *Options:* keep the presets (recommended, small cost), or drop them and keep the default view only, which would also simplify the extracts.
 
 ## Assumptions
 - The two current Shiny embeds are the `mode=stage` (depth) and `mode=piezo` (GW Elevation) views.
@@ -154,11 +155,10 @@ The old and new pipelines run in parallel until the Shiny app has switched to re
 - **Should captions include current numbers?** Hand-written captions can't go wrong as the data changes, but they never cite current values. The alternative is fixed sentences with a few numbers computed at build time (for example "Over the past year, groundwater at the wells ranged from X to Y ft"). That is more current, but it's more work and gives the Land Trust less control over the wording. Product owner, with the Land Trust.
 
 ## Out of scope
-- Plot options beyond each plot's default view: date pickers, metric switches, toggles.
+- Plot options beyond the window presets (R13): custom date pickers, metric switches, toggles.
 - Variables the plots don't use: temperature, precipitation, depth to groundwater, water surface elevation.
 - For now: the groundwater contour map and the transect cross-section figures.
 - Changes to the Shiny app's front end.
 - Changes to the NLDAS pipeline beyond where it publishes.
 - A custom domain and analytics.
 - Taking down the existing map app (a decision, concern 5, not part of this work).
-- Migrating storage to a database (concern 4).
