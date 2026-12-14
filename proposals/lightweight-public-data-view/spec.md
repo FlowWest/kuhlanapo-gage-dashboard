@@ -48,6 +48,14 @@ A static web page, rebuilt daily and embedded on the Lake County Land Trust's Wi
 31. Fetch errors for individual locations are logged, not silently dropped.
 32. Publishing data adds nothing to the git repository's history.
 33. rhydrovu changes are backwards compatible, or are evaluated against butte-creek-gage-dashboard and whychusModel before merging.
+34. Before anything is published, the fetched and cleaned data are validated: required columns and types, timestamps within the deployment period, and no sharp drop in row count or latest-reading date compared with the last published data. A failed check counts as a failed run (R29).
+35. The last validated raw and cleaned files are kept as a backup, and a documented manual step restores them (concern 8).
+36. Workflow actions are pinned by commit SHA, each job has the minimum permissions it needs, and Dependabot proposes updates to the pinned actions.
+37. Secret scanning (gitleaks) runs as a pre-commit hook and in CI.
+38. The pipeline logs with `logger`, puts timeouts on fetches, and exits non-zero on failure.
+39. The page serves its libraries from its own site (no CDN), and sets a Content Security Policy through a meta tag if GitHub Pages' lack of response headers allows it effectively.
+40. Changes reach `main` through pull requests, and a pull request check runs the tests: the cleaned-dataset match (R26), the extract writer, and the moved rhydrovu functions.
+41. The functions moved into rhydrovu have roxygen documentation with units, signal errors with `cli::cli_abort()`, validate their inputs, have matching testthat files, and are recorded in NEWS.md.
 
 ## Design
 
@@ -63,12 +71,12 @@ USGS API ────┼─> daily workflow ───┤
 - **One workflow, one writer.** A single workflow replaces the HydroVu and USGS workflows. It runs fetch, build, and deploy in order and publishes once, which removes today's three-writer race, the rebase-retry loops, and the duplicated PT-hour gating. Manual runs go through the same workflow and concurrency group (R23). The NLDAS workflow stays separate, because the page doesn't use precipitation; only its publish target changes.
 - **Storage: GitHub release assets instead of the `data` branch.** The raw files (HydroVu, lake level, precipitation) and the cleaned dataset are kept as overwritten assets of one release (for example `data-latest`). Shiny, the build step, and local work read stable `releases/download/...` URLs.
   - *Why:* in 11 months the `data` branch has collected 1,141 commits and about 1.9 GB, because compressed RDS files don't delta-compress, so every daily commit adds a near-full copy (about 11 MB today). Every default clone downloads all of it. Release assets are free, public, add no history (R32), and need no new credentials.
-  - *Losing history is acceptable:* HydroVu and USGS remain the sources of truth, and the raw files can be rebuilt with a full fetch.
+  - *Losing history is acceptable, with a safety net:* HydroVu and USGS remain the sources of truth, and the raw files can be rebuilt with a full fetch. A bad but successful run is the larger risk, which R34 and R35 address (concern 8).
   - *Rejected:*
     - Force-pushing a one-commit branch: it rewrites a shared branch daily.
     - Git LFS: the free bandwidth of about 1 GB a month would be used up by Shiny downloads.
     - Actions artifacts: they expire.
-    - The Pages site: it would expose internal raw data publicly.
+    - The Pages site: each run would republish the whole site, tying the data's availability to the page deploy and growing the Pages artifact by about 25 MB. (Release assets in a public repository are just as public, so this isn't about privacy; see Assumptions.)
     - S3: new credentials and cost.
 - **Fetch.** Piezometers are fetched daily (concern 3). All KuhlaʼNapo piezometers are manually downloaded trolls with no telemetry, so most days their fetch returns nothing. New field downloads appear in both views at the next run.
 - **Build.** Runs the cleaning logic with and without smoothing and publishes one cleaned dataset holding both variants as columns, plus the page's extracts. Measured on the 2026-10-14 data (1.37 M raw rows):
@@ -120,9 +128,11 @@ The troll QA functions move because they apply to In-Situ trolls in general. The
 The old and new pipelines run in parallel until the Shiny app has switched to release assets and the cleaned-dataset match (R26) is confirmed, so the deployed app never loses its data source. The Land Trust reviews a preview of the page before the Wix embed is swapped (see Open questions). The `data` branch is retired last (concern 4).
 
 ## Policy conformance
-- **Org policy skills:** none were available in this session for brand, security, compliance, or accessibility. The draft FlowWest standards (https://github.com/FlowWest/flowwest-standards) exist; the spec has not yet been reviewed against them.
+- **FlowWest draft standards** (https://github.com/FlowWest/flowwest-standards; advisory, since they are drafts): reviewed against `stack-r`, `security-baseline`, and `devops-baseline`. The TypeScript skill isn't applied because the TypeScript map app is being retired, and the page is plain JavaScript with no build step.
 - **Project symbology standard (intent constraint):** colors, site labels, units, the Rumsey secondary axis, and the lake band come from `global.R` and the Shiny app (R9). Because some standard colors are hard to tell apart, every line and marker carries its short code (R16).
-- **Security:** HydroVu and USGS credentials stay in GitHub Actions secrets. The page is static and holds only data already public through the Shiny app (R21).
+- **Security (SEC-A03, A04, A08, A10; R-19):** HydroVu and USGS credentials stay in GitHub Actions secrets and are never deployed with the Shiny app. The page is static and holds only data already public through the Shiny app (R21). Pinned actions with minimal permissions and Dependabot (R36), secret scanning (R37), local libraries and a meta CSP where possible (R39), and fail-closed validation (R29, R34) cover the supply-chain, integrity, and error-handling categories. Injection, access control, and authentication don't apply to a static page with no input or login. Mapping SEC rules to R is partial, as the standard itself says.
+- **R standards (R-01, R-08, R-12, R-13, R-14, R-21, R-23):** adopted incrementally for new and changed code: tests, pull request checks, `logger`, specific error handling, and validation on read (R34, R38, R40, R41). Adopting the rest across the repo (`renv.lock`, `.lintr`, `air.toml`) is concern 9. The cleaning results must not change (R26), and refactoring is kept separate from result-changing work. Adding `data.table` is justified by speed: the rolling mean runs over about 317 k rows, which is slow in base R.
+- **DevOps (DO-04, DO-05, DO-10, adapted from AWS/Azure to GitHub and shinyapps.io):** deploys of the Shiny app and deleting the `data` branch each need explicit approval and stay manual (Out of scope). Rollback is concern 8.
 - **Data visualization practice:** the session's dataviz guidance was applied for legibility: direct labels, map–plot linking, and gaps shown as gaps.
 
 ## Flagged concerns
@@ -133,8 +143,12 @@ The old and new pipelines run in parallel until the Shiny app has switched to re
 5. **Retiring the existing map app.** After go-live, `kuulanapo-restoration-map.vercel.app` is no longer embedded. *Owner:* product owner. *Options:* take it down, or leave it up.
 6. **Cleaning changes take effect at the next run.** Changes to cleaning code or survey values reach the Shiny app after the next daily or manual run, not on app restart, and the app depends on the build succeeding. *Owner:* FlowWest engineering. Probably acceptable, with the manual run (R23) documented.
 7. **Time window presets go beyond the intent.** intent.md puts plot options beyond each plot's default view out of scope. Review of this spec found that a visitor can't look back at a different season without some control, so R13 adds a set of window presets. *Owner:* product owner. *Options:* keep the presets (recommended, small cost), or drop them and keep the default view only, which would also simplify the extracts.
+8. **Overwritten release assets can publish a bad dataset with no way back.** Each run replaces the data assets, so one successful run with bad output (an API returning partial data, a cleaning bug) would replace the good files in the Shiny app and the page. R29 only covers failed runs. *Owner:* FlowWest engineering. *Options:* (a) validate first, then publish. The build writes to a staging release, runs the R34 checks, and only then promotes the files to `data-latest`, first moving the old ones to `data-previous` (recommended: about 25 MB extra, and restoring is a copy); (b) also keep dated copies for a few weeks, which allows a longer look-back but takes more upkeep; (c) accept the risk and rely on a full re-fetch, as today's design assumes. Whether a re-fetch alone would recover the data is unchecked, since the manually downloaded trolls may not be recoverable from HydroVu.
+9. **Scope of R standards adoption.** The repo has no `renv.lock`, `tests/`, `.lintr`, `air.toml`, or pull request CI. The standard allows adopting these in order rather than all at once. *Owner:* FlowWest engineering (Skyler). *Options:* adopt only what this change touches (tests and PR checks for new code, R40; recommended), or also add `renv`, lintr, and Air for the whole repo now, which is a bigger and separate change.
 
 ## Assumptions
+- The data files are acceptable as public downloads (confirmed by the product owner). Making the repository private later wouldn't be a simple switch: the Shiny app would need an access token to read release assets, and GitHub Pages from a private repository needs a paid plan and is still public by default.
+- Page libraries are vendored in the repository rather than loaded from a CDN.
 - The two current Shiny embeds are the `mode=stage` (depth) and `mode=piezo` (GW Elevation) views.
 - The page shows groundwater elevation, not depth to groundwater, because the takeaway compares groundwater with lake level.
 - Temperature, precipitation, depth to groundwater, and water surface elevation aren't shown.
@@ -155,6 +169,8 @@ The old and new pipelines run in parallel until the Shiny app has switched to re
 - **Should captions include current numbers?** Hand-written captions can't go wrong as the data changes, but they never cite current values. The alternative is fixed sentences with a few numbers computed at build time (for example "Over the past year, groundwater at the wells ranged from X to Y ft"). That is more current, but it's more work and gives the Land Trust less control over the wording. Product owner, with the Land Trust.
 
 ## Out of scope
+- Moving the Shiny app's shinyapps.io deploy into CI. It stays manual, with approval each time.
+- Applying the TypeScript standard (the TypeScript map app is being retired).
 - Plot options beyond the window presets (R13): custom date pickers, metric switches, toggles.
 - Variables the plots don't use: temperature, precipitation, depth to groundwater, water surface elevation.
 - For now: the groundwater contour map and the transect cross-section figures.
