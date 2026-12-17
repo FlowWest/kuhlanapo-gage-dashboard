@@ -64,7 +64,7 @@ Tests first:
 - The smoothed columns equal the golden `smooth = TRUE` output.
 - The display start constant (2025-12-05 08:00 PT) is exported with the dataset metadata, not applied by cleaning.
 
-Scope: a single dataset holding both variants as columns, plus the shared display start. See plan.md, Spec issues, item 1.
+Scope: a single dataset holding both variants as columns, plus the shared display start. See spec R25 and R26.
 
 ## T08: Validation of fetched and cleaned data
 Branch: `t08-validation`. Depends on: T07. Requirements: R34, R29.
@@ -78,7 +78,7 @@ Branch: `t09-extracts`. Depends on: T07. Requirements: R3–R5, R9, R12–R13, R
 
 Tests first: extract schema; gaps kept as gaps; streamgages hourly plus 15-minute for the last 30 days; groundwater hourly; metadata file (labels, colours, coordinates, data-through dates, window bounds); Pacific times.
 
-Scope: `pipeline/extracts.R`. Measure the gzipped size of the full-record extracts and record it in the PR, because the 1 MB budget (R17) depends on it; adjust the split if needed.
+Scope: `pipeline/extracts.R`. Record the gzipped size of the extracts in the PR. Add a test that fails if the gzipped extracts exceed 700 KB, which keeps the page under the 1 MB budget (R17) with room for libraries and map layers. Measured at planning: about 104 KB, growing about 115 KB a year. See plan.md, Risks.
 
 ## T10: Publish script with staging, promotion, backups and pruning
 Branch: `t10-publish-script`. Depends on: T08, T09. Requirements: R29, R32, R35.
