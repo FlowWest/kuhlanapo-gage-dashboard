@@ -1,0 +1,44 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+A Shiny app (deployed to shinyapps.io as `flowwest/kuhlanapo-gage-dashboard`) showing stream stage, groundwater and precipitation for the KuhlaʼNapo restoration site near Clear Lake, CA. It is plain R with no `renv.lock`, no `tests/` and no linter config, and there is no PR CI. Rscript and pandoc are not on PATH by default on the Windows dev machine; Rscript is under `C:\Program Files\R\R-4.4.1\bin`, and pandoc is bundled inside RStudio's Quarto install.
+
+## Commands
+
+- Run the app locally: `shiny::runApp()` from the repo root (the app uses `here::here()`, so run it from the project root). Set `FORCE_LOCAL <- T` in `app.R` to use `.cache/` data only.
+- URL parameters: `?mode=stage` or `?mode=piezo` selects a view, and `?smooth` suppresses the daily groundwater cycle. These are the views embedded on the Land Trust's Wix page, so keep them working.
+- Fetch scripts (need `HYDROVU_CLIENT_ID` and `HYDROVU_CLIENT_SECRET` in the environment, e.g. `.Renviron`): `Rscript scripts/fetch_hydrovu.R`, `scripts/fetch_usgs_lake_level.R`, `scripts/fetch_nldas_giovanni.R`.
+- Report figures: knit `data-raw/report_figures.Rmd` with `rmarkdown::render()`.
+- Deploy: `rsconnect::deployApp()`. Always ask the user before deploying or changing anything on prod. The dev app has its own `.dcf` under `rsconnect/`.
+
+## Architecture
+
+**Data flow today.** Three GitHub Actions workflows (`.github/workflows/`) fetch HydroVu, USGS lake level (site 11450000) and NLDAS precipitation. Each commits an RDS file to the **`data` branch**, not `main`, under `data/` (`gage_data.rds`, `usgs_lake_level_11450000.rds`, `precip_ts.rds`). The workflows check out `data` and use a rebase-retry push loop, because they race each other. HydroVu and USGS run twice a day in UTC and gate on the Pacific hour. The Shiny app downloads these files from the GitHub raw URLs into `.cache/` (24 h TTL, forced refresh after 8 AM PT), and the `.cache/` and `data/` copies on `main` are only local working copies.
+
+**Cleaning happens at app startup, not in CI.** `global.R` holds everything shared between the app and the report:
+- Site, sensor and color metadata (`sites`, `sensors`, `piezo_colors`, `piezo_meta`). `piezo_meta` has survey elevations with `effective_date`s, and readings are never retroactively re-referenced.
+- The troll QA pipeline: `submerged_depth_ft()` (barometric compensation), `wet_state()`, `clean_piezo_depth()` (removes spikes and dips from troll pulls), and `remove_diurnal()` (the `?smooth` series).
+- `build_df_pivot()`, which turns raw HydroVu plus lake level into the pivoted data the UI uses.
+
+`app.R` (about 1400 lines) is UI plus server in one file. It uses an async cache refresh with a lock file and builds a shared pivoted series once per process. It holds that series in the process-wide `pivot_cache` environment. Memory is tight on the 1 GB shinyapps.io instance, which is why there is no `future` multisession plan (see the comment in `app.R`).
+
+**Not deployed with the app.** `.rscignore` excludes `.github`, `scripts`, `rsconnect`, `.claude`, `.cache`. `data-raw/` has its own `.rscignore`, and it holds the report, the IDW grid prep and one-off migration scripts.
+
+**External packages.** HydroVu access goes through `github::FlowWest/rhydrovu` (`hv_connect`, `hv_readings`, `hv_compute_windows`, `hv_append`). The same package is used by `butte-creek-gage-dashboard`, so changes to it must stay backwards compatible. Raw HydroVu files are stored with string columns as factors (`factor_hydrovu_strings()` / `unfactor_hydrovu_strings()`) because that reads about 6x faster.
+
+## In-flight work
+
+The `proposals/` folder holds the intent, spec and plan for a lightweight public data view and a pipeline cleanup (cleaning once a day in CI, data in release assets instead of the `data` branch, a static GitHub Pages view embedded in Wix). Read `proposals/lightweight-public-data-view/spec.md` before touching the workflows, the data layer in `app.R`, or `global.R`'s cleaning functions, because the spec constrains them (for example, the cleaned dataset must keep matching what the app builds today).
+
+## Proposals
+
+Each change in `proposals/<name>/` has `intent.md`, `spec.md` and `plan.md`, plus here `tickets.md` and `create_issues.sh`. Status is a single line in each file's header (`draft`, `accepted`, `rejected`, `shipped`, `superseded`). Only change a status when the user explicitly says so. Keep `plan.md` in sync with the code as the work changes, and when the change is merged set all the proposal's files to `shipped`. Do not run `create_issues.sh` until the plan is `accepted`.
+
+## Conventions
+
+- Git: one-line commit messages, no rebasing (merge to reconcile divergence), and PRs against `main`.
+- Dates and times shown to users are in `America/Los_Angeles`.
+- Site codes, colors, units and datum labels (ft NAVD88, with a secondary ft Rumsey axis, zero at 1320.74 ft NAVD88) are the project standard. Take them from `global.R` rather than redefining them.
