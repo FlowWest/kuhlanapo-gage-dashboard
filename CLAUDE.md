@@ -33,6 +33,10 @@ A Shiny app (deployed to shinyapps.io as `flowwest/kuhlanapo-gage-dashboard`) sh
 
 The `proposals/` folder holds the intent, spec and plan for a lightweight public data view and a pipeline cleanup (cleaning once a day in CI, data in release assets instead of the `data` branch, a static GitHub Pages view embedded in Wix). Read `proposals/lightweight-public-data-view/spec.md` before touching the workflows, the data layer in `app.R`, or `global.R`'s cleaning functions, because the spec constrains them (for example, the cleaned dataset must keep matching what the app builds today).
 
+## Proposals
+
+Each change in `proposals/<name>/` has `intent.md`, `spec.md` and `plan.md`, plus here `tickets.md` and `create_issues.sh`. Status is a single line in each file's header (`draft`, `accepted`, `rejected`, `shipped`, `superseded`). Only change a status when the user explicitly says so. Keep `plan.md` in sync with the code as the work changes, and when the change is merged set all the proposal's files to `shipped`. Do not run `create_issues.sh` until the plan is `accepted`.
+
 ## Conventions
 
 - Git: one-line commit messages, no rebasing (merge to reconcile divergence), and PRs against `main`.

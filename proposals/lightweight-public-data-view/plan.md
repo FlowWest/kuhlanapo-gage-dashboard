@@ -1,5 +1,5 @@
 # Plan: lightweight public data view and pipeline cleanup
-Source: spec.md (accepted 2026-12-16, commit 658e74d). Author: Skyler Lewis (to confirm). Status: draft.
+Source: spec.md (accepted 2026-12-16, commit 658e74d). Author: Skyler Lewis. Status: draft.
 
 Commands below come from the repo itself and CLAUDE.md. There is no test runner or linter config yet, so this plan adds testthat (`Rscript -e 'testthat::test_dir("tests/testthat")'`). Rscript is at `C:\Program Files\R\R-4.4.1\bin` on the dev machine.
 
