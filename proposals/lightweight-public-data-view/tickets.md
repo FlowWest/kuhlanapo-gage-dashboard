@@ -78,7 +78,7 @@ Branch: `t09-extracts`. Depends on: T07. Requirements: R3–R5, R9, R12–R13, R
 
 Tests first: extract schema; gaps kept as gaps; streamgages hourly plus 15-minute for the last 30 days; groundwater hourly; metadata file (labels, colours, coordinates, data-through dates, window bounds); Pacific times.
 
-Scope: `pipeline/extracts.R`. Record the gzipped size of the extracts in the PR. Add a test that fails if the gzipped extracts exceed 700 KB, which keeps the page under the 1 MB budget (R17) with room for libraries and map layers. Measured at planning: about 104 KB, growing about 115 KB a year. See plan.md, Risks.
+Scope: `pipeline/extracts.R`. Record the gzipped size of the extracts in the PR. Add a size check that warns (log message and a GitHub Actions `::warning::` annotation) if the gzipped extracts exceed 700 KB, which leaves the page under the 1 MB budget (R17) with room for libraries and map layers. It must never fail the build or block publishing; a test confirms it returns a warning and not an error. Measured at planning: about 104 KB, growing about 115 KB a year. See plan.md, Risks.
 
 ## T10: Publish script with staging, promotion, backups and pruning
 Branch: `t10-publish-script`. Depends on: T08, T09. Requirements: R29, R32, R35.
