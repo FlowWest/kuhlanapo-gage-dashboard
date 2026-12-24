@@ -1,6 +1,6 @@
 # Tickets: lightweight public data view
 
-One ticket per branch and PR. Each ticket is developed test-first: write the "Tests first" items as failing tests, make them pass, then clean up. Branch from `main`, name it as shown, one-line commit messages, no rebasing. `R<n>` refers to requirements in [spec.md](spec.md); "step n" refers to [plan.md](plan.md). `create_issues.sh` turns each `## T..` section into a GitHub issue: T03–T05 in the FlowWest/rhydrovu repo, everything else in this repo.
+One ticket per branch and PR. Each ticket is developed test-first: write the "Tests first" items as failing tests, make them pass, then clean up. Branch from `dev`, open the PR against `dev`, name the branch as shown, one-line commit messages, no rebasing. Close the issue by hand after the merge to `dev`. Nothing merges to `main` without the owner's express permission. `R<n>` refers to requirements in [spec.md](spec.md); "step n" refers to [plan.md](plan.md). `create_issues.sh` turns each `## T..` section into a GitHub issue: T03–T05 in the FlowWest/rhydrovu repo, everything else in this repo.
 
 ## T01: Test harness and golden-master baseline for the cleaning pipeline
 Branch: `t01-golden-master`. Depends on: none. Requirements: R26, R28 (baseline).
