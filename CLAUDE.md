@@ -39,6 +39,6 @@ Each change in `proposals/<name>/` has `intent.md`, `spec.md` and `plan.md`, plu
 
 ## Conventions
 
-- Git: one-line commit messages, no rebasing (merge to reconcile divergence), and PRs against `main`, except that the lightweight public data view work uses a `dev` integration branch (branch from `dev`, PR into `dev`, close issues by hand). Never merge to `main` without the owner's express permission.
+- Git: one-line commit messages, no rebasing (merge to reconcile divergence), and PRs against `main`, except that the lightweight public data view work uses `lightweight-public-data-view` as the integration branch (branch from it, PR into it, close issues by hand). Never merge to `main` without the owner's express permission.
 - Dates and times shown to users are in `America/Los_Angeles`.
 - Site codes, colors, units and datum labels (ft NAVD88, with a secondary ft Rumsey axis, zero at 1320.74 ft NAVD88) are the project standard. Take them from `global.R` rather than redefining them.
