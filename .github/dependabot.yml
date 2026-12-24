@@ -1,0 +1,9 @@
+version: 2
+updates:
+  # Keeps the SHAs of pinned actions current (the tag is kept in a comment).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
