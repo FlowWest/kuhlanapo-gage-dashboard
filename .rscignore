@@ -5,3 +5,4 @@ rsconnect
 .cache
 .Renviron
 .RData
+tests
