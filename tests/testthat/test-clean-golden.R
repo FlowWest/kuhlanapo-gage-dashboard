@@ -8,6 +8,7 @@ suppressMessages({
   library(dplyr); library(tidyr); library(lubridate); library(janitor)
 })
 source(test_path("../../global.R"), local = FALSE)
+source(test_path("../../pipeline/clean.R"), local = FALSE)
 
 fx <- function(f) readRDS(test_path("fixtures", f))
 raw    <- fx("raw_gage_slice.rds")
