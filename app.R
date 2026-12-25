@@ -898,7 +898,7 @@ server <- function(input, output, session) {
     ts <- ts_data(); lap("ts_data()")
     ll <- ll_data(); lap("ll_data()")
     bundle <- list(
-      df = build_df_pivot(ts, ll, smooth = url_smooth()),
+      df = if (url_smooth()) use_smoothed(build_df_pivot(ts, ll, smooth = TRUE)) else build_df_pivot(ts, ll),
       max_ts = max(ts$timestamp, na.rm = TRUE)
     )
     lap("build_df_pivot()")
