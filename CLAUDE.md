@@ -12,16 +12,16 @@ A Shiny app (deployed to shinyapps.io as `flowwest/kuhlanapo-gage-dashboard`) sh
 - URL parameters: `?mode=stage` or `?mode=piezo` selects a view, and `?smooth` suppresses the daily groundwater cycle. These are the views embedded on the Land Trust's Wix page, so keep them working.
 - Fetch scripts (need `HYDROVU_CLIENT_ID` and `HYDROVU_CLIENT_SECRET` in the environment, e.g. `.Renviron`): `Rscript scripts/fetch_hydrovu.R`, `scripts/fetch_usgs_lake_level.R`, `scripts/fetch_nldas_giovanni.R`.
 - Report figures: knit `data-raw/report_figures.Rmd` with `rmarkdown::render()`.
-- Deploy: `rsconnect::deployApp()`. Always ask the user before deploying or changing anything on prod. The dev app has its own `.dcf` under `rsconnect/`.
+- Deploy: `rsconnect::deployApp()`. Always ask the user before deploying or changing anything on prod. The dev app has its own `.dcf` under `rsconnect/`. The app now calls rhydrovu's troll QA functions, and shinyapps.io installs rhydrovu from the source recorded for the locally installed copy, so install the troll-function version of rhydrovu (see Architecture) before deploying.
 
 ## Architecture
 
 **Data flow today.** Three GitHub Actions workflows (`.github/workflows/`) fetch HydroVu, USGS lake level (site 11450000) and NLDAS precipitation. Each commits an RDS file to the **`data` branch**, not `main`, under `data/` (`gage_data.rds`, `usgs_lake_level_11450000.rds`, `precip_ts.rds`). The workflows check out `data` and use a rebase-retry push loop, because they race each other. HydroVu and USGS run twice a day in UTC and gate on the Pacific hour. The Shiny app downloads these files from the GitHub raw URLs into `.cache/` (24 h TTL, forced refresh after 8 AM PT), and the `.cache/` and `data/` copies on `main` are only local working copies.
 
-**Cleaning happens at app startup, not in CI.** `global.R` holds everything shared between the app and the report:
-- Site, sensor and color metadata (`sites`, `sensors`, `piezo_colors`, `piezo_meta`). `piezo_meta` has survey elevations with `effective_date`s, and readings are never retroactively re-referenced.
-- The troll QA pipeline: `submerged_depth_ft()` (barometric compensation), `wet_state()`, `clean_piezo_depth()` (removes spikes and dips from troll pulls), and `remove_diurnal()` (the `?smooth` series).
-- `build_df_pivot()`, which turns raw HydroVu plus lake level into the pivoted data the UI uses.
+**Cleaning happens at app startup, not in CI (for now).** It is split three ways:
+- `global.R` holds metadata shared by the app, the report and the scripts: site, sensor and color metadata (`sites`, `sensors`, `piezo_colors`, `piezo_meta`, with `join_piezo_meta()`). `piezo_meta` has survey elevations with `effective_date`s, and readings are never retroactively re-referenced.
+- `pipeline/clean.R` holds `build_df_pivot()` (raw HydroVu plus lake level into the pivoted data the UI uses), the raw-table prep helpers (`prep_hydrovu()` etc.) and `KUHLANAPO_QA`, the KuhlaʼNapo values passed explicitly to the QA functions. Source it after `global.R`.
+- The troll QA functions live in rhydrovu (not here): `submerged_depth_ft()` (barometric compensation), `wet_state()`, `clean_piezo_depth()` (removes spikes and dips from troll pulls) and `remove_diurnal()` (the `?smooth` series). They need the rhydrovu version from the `lightweight-public-data-view` branch until it reaches rhydrovu `main`; the plain 0.1.0 does not have them.
 
 `app.R` (about 1400 lines) is UI plus server in one file. It uses an async cache refresh with a lock file and builds a shared pivoted series once per process. It holds that series in the process-wide `pivot_cache` environment. Memory is tight on the 1 GB shinyapps.io instance, which is why there is no `future` multisession plan (see the comment in `app.R`).
 
@@ -31,7 +31,7 @@ A Shiny app (deployed to shinyapps.io as `flowwest/kuhlanapo-gage-dashboard`) sh
 
 ## In-flight work
 
-The `proposals/` folder holds the intent, spec and plan for a lightweight public data view and a pipeline cleanup (cleaning once a day in CI, data in release assets instead of the `data` branch, a static GitHub Pages view embedded in Wix). Read `proposals/lightweight-public-data-view/spec.md` before touching the workflows, the data layer in `app.R`, or `global.R`'s cleaning functions, because the spec constrains them (for example, the cleaned dataset must keep matching what the app builds today).
+The `proposals/` folder holds the intent, spec and plan for a lightweight public data view and a pipeline cleanup (cleaning once a day in CI, data in release assets instead of the `data` branch, a static GitHub Pages view embedded in Wix). Read `proposals/lightweight-public-data-view/spec.md` before touching the workflows, the data layer in `app.R`, or `pipeline/clean.R`, because the spec constrains them (for example, the cleaned dataset must keep matching what the app builds today).
 
 ## Proposals
 
