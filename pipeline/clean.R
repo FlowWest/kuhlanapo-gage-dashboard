@@ -75,12 +75,12 @@ prep_hydrovu <- function(df) slim_hydrovu(standardize_hydrovu_cols(df))
 # `ts_data`/`ll_data` must already be resolved data frames (call reactives
 # like `ts_data()` before passing them in).
 #
-# build_pivot_both() does the work and returns the plain series plus, in one pass,
-# the same series with the daily groundwater cycle suppressed (`depth_smooth`,
-# `gwe_ft_navd88_smooth`, `gw_depth_ft_smooth`). build_df_pivot() below is the
-# interface the app and report use. With `with_smooth = FALSE` the smoothed
-# columns are just copies of the plain ones, and the slow smoothing is skipped.
-build_pivot_both <- function(ts_data, ll_data, with_smooth = TRUE) {
+# With `smooth = FALSE` the result has the original columns only. With
+# `smooth = TRUE` it also has `depth_smooth`, `gwe_ft_navd88_smooth` and
+# `gw_depth_ft_smooth` (the daily groundwater cycle suppressed; equal to the
+# original column for stage gages), computed in the same pass. use_smoothed()
+# swaps them in for the originals, for the app's `?smooth` view.
+build_df_pivot <- function(ts_data, ll_data, smooth = FALSE) {
 
   # 2025BAROK01 (the BaroTroll) is the shared, gap-free atmospheric Baro
   # reference for all piezometers (not the SGMC stage gages). Pulled out as
@@ -174,7 +174,7 @@ build_pivot_both <- function(ts_data, ll_data, with_smooth = TRUE) {
                            depth)) |>
     # a second depth with the daily groundwater cycle suppressed, for display
     # (see remove_diurnal); the app uses it with ?smooth
-    mutate(depth_smooth = if (with_smooth && first(category) == "Piezometer") rlang::exec(rhydrovu::remove_diurnal, timestamp, depth, !!!KUHLANAPO_QA$diurnal) else depth) |>
+    mutate(depth_smooth = if (smooth && first(category) == "Piezometer") rlang::exec(rhydrovu::remove_diurnal, timestamp, depth, !!!KUHLANAPO_QA$diurnal) else depth) |>
     ungroup() |>
     # calculate groundwater elevation
     # depth of 0 means the water is below the transducer (dry well), so the
@@ -194,18 +194,18 @@ build_pivot_both <- function(ts_data, ll_data, with_smooth = TRUE) {
                                         gse_ft_navd88 - gwe_ft_navd88_smooth,
                                         NA)
            ) |>
-    select(-name, -gse_ft_navd88, -tdx_ft_navd88)
+    select(-name, -gse_ft_navd88, -tdx_ft_navd88) |>
+    # without `smooth` the extra columns would only be copies
+    (\(d) if (smooth) relocate(d, all_of(unname(SMOOTHED_COLUMNS)), .after = last_col())
+            else select(d, -all_of(unname(SMOOTHED_COLUMNS))))()
 }
 
-# The pivoted series used by app.R and data-raw/report_figures.Rmd. With
-# `smooth = TRUE` the depth and groundwater columns hold the smoothed values;
-# the columns are the same either way.
-build_df_pivot <- function(ts_data, ll_data, smooth = FALSE) {
-  out <- build_pivot_both(ts_data, ll_data, with_smooth = smooth)
-  if (smooth) {
-    for (col in names(SMOOTHED_COLUMNS)) out[[col]] <- out[[SMOOTHED_COLUMNS[[col]]]]
-  }
-  out[setdiff(names(out), SMOOTHED_COLUMNS)]
+# Use the smoothed columns in place of the originals (and drop them): what the
+# app does for `?smooth`. A no-op if there are no smoothed columns.
+use_smoothed <- function(df) {
+  have <- SMOOTHED_COLUMNS[SMOOTHED_COLUMNS %in% names(df)]
+  for (col in names(have)) df[[col]] <- df[[have[[col]]]]
+  df[setdiff(names(df), unname(have))]
 }
 
 
@@ -233,11 +233,10 @@ cleaned_metadata <- function() {
        smoothed_columns = SMOOTHED_COLUMNS)
 }
 
-# One dataset holding both variants: the columns `build_df_pivot(smooth = FALSE)`
-# gives, plus the smoothed ones (`SMOOTHED_COLUMNS`), computed in one pass.
+# One dataset holding both variants: the original columns plus the smoothed ones
+# (`SMOOTHED_COLUMNS`), with the deployment cutoff applied.
 build_cleaned <- function(ts_data, ll_data) {
   ts_data |>
     filter(timestamp >= DEPLOYMENT_START) |>
-    build_pivot_both(ll_data, with_smooth = TRUE) |>
-    relocate(all_of(unname(SMOOTHED_COLUMNS)), .after = last_col())
+    build_df_pivot(ll_data, smooth = TRUE)
 }
