@@ -86,3 +86,7 @@ test_that("the display start is exported as metadata, and not applied by cleanin
   expect_lt(meta$deployment_start, meta$display_start)
   expect_equal(unname(meta$smoothed_columns), unname(smooth_cols))
 })
+
+test_that("build_cleaned is build_df_pivot(smooth = TRUE) with the cutoff applied", {
+  expect_equal(cleaned, build_df_pivot(ts, ll, smooth = TRUE))   # fixture has no pre-deployment rows
+})
