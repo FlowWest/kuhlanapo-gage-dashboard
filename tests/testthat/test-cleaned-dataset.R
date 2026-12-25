@@ -50,7 +50,7 @@ with_early_rows <- function(ts) {
   one <- ts |> filter(name == "2025SGMC01", parameter_name == "Depth") |> slice(1)
   junk <- one[rep(1, 21), ] |> mutate(timestamp = as.POSIXct("1970-01-01", tz = "UTC") + (0:20) * 900)
   early <- one[rep(1, 3), ] |>
-    mutate(timestamp = as.POSIXct("2025-12-03 19:00", tz = "America/Los_Angeles") + (0:2) * 900,
+    mutate(timestamp = as.POSIXct("2025-12-03 11:00", tz = "America/Los_Angeles") + (0:2) * 900,
            value = c(0.10, 0.11, 0.12))
   bind_rows(ts, junk, early)
 }
@@ -66,7 +66,7 @@ test_that("real readings from the first days are kept, even before the display s
   early <- out |> filter(code == "MC-01", timestamp < cleaned_metadata()$display_start)
   expect_equal(nrow(early), 3L)
   expect_equal(min(early$timestamp),
-               as.POSIXct("2025-12-03 19:00", tz = "America/Los_Angeles"))
+               as.POSIXct("2025-12-03 11:00", tz = "America/Los_Angeles"))
 })
 
 test_that("apart from the dropped rows, extra early data changes nothing later", {

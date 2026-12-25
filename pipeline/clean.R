@@ -184,3 +184,47 @@ build_df_pivot <- function(ts_data, ll_data, smooth = FALSE) {
     select(-name, -gse_ft_navd88, -tdx_ft_navd88)
 }
 
+
+# ---- the cleaned dataset ----------------------------------------------------
+
+# Readings stamped before the network's first real reading are invalid (21 rows
+# are stamped 1970-01-01) and are dropped. Real readings from 2025-12-03 11:00 PT (19:00 UTC)
+# on are kept.
+DEPLOYMENT_START <- as.POSIXct("2025-12-03", tz = "America/Los_Angeles")
+
+# Where both views start showing data: the start of the deployment record, chosen
+# by the product owner. Readings before it stay in the dataset; this is exported
+# as metadata for the views to apply, never applied by cleaning.
+DISPLAY_START <- as.POSIXct("2025-12-05 08:00", tz = "America/Los_Angeles")
+
+# Columns the `?smooth` view uses in place of the plain ones (the daily
+# groundwater cycle suppressed; identical to the plain column for stage gages).
+SMOOTHED_COLUMNS <- c(depth         = "depth_smooth",
+                      gwe_ft_navd88 = "gwe_ft_navd88_smooth",
+                      gw_depth_ft   = "gw_depth_ft_smooth")
+
+cleaned_metadata <- function() {
+  list(deployment_start = DEPLOYMENT_START,
+       display_start    = DISPLAY_START,
+       smoothed_columns = SMOOTHED_COLUMNS)
+}
+
+# One dataset holding both variants: the columns `build_df_pivot(smooth = FALSE)`
+# gives, plus the smoothed ones (`SMOOTHED_COLUMNS`) from `smooth = TRUE`. Same
+# rows in the same order for both, which is checked.
+build_cleaned <- function(ts_data, ll_data) {
+  ts_data <- ts_data |> filter(timestamp >= DEPLOYMENT_START)
+
+  plain  <- build_df_pivot(ts_data, ll_data, smooth = FALSE)
+  smooth <- build_df_pivot(ts_data, ll_data, smooth = TRUE)
+
+  key <- c("category", "code", "site", "timestamp")
+  if (!identical(plain[key], smooth[key])) {
+    stop("smoothed and unsmoothed series do not line up row for row", call. = FALSE)
+  }
+
+  for (col in names(SMOOTHED_COLUMNS)) {
+    plain[[SMOOTHED_COLUMNS[[col]]]] <- smooth[[col]]
+  }
+  plain
+}
