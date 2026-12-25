@@ -13,6 +13,7 @@ library(patchwork)
 library(future)
 
 source(here::here("global.R"))
+source(here::here("pipeline", "clean.R"))
 
 ## CONFIG ======================================================================
 
