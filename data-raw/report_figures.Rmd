@@ -40,6 +40,7 @@ theme_custom <- function(base_size = 12) {
 theme_set(theme_custom())
 
 source(here::here("global.R"))
+source(here::here("pipeline", "clean.R"))
 
 # As published on USGS lake level gage 11450000
 navd88_to_rumsey_usgs <- function(x) x - 1320.74
@@ -62,7 +63,7 @@ ll_data <- readRDS(here::here("data/usgs_lake_level_11450000.rds"))
 precip_data <- readRDS(here::here("data/precip_ts.rds"))
 ```
 
-Apply data cleaning via `build_df_pivot()` (defined in `global.R`), shared
+Apply data cleaning via `build_df_pivot()` (defined in `pipeline/clean.R`), shared
 with `app.R` so the two can never drift out of sync.
 
 ```{r data_cleaning}
