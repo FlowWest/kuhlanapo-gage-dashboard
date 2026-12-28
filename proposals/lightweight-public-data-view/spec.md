@@ -85,7 +85,7 @@ USGS API ────┼─> daily workflow ───┤
   - The cleaned dataset is about 317 k rows, 12.9 MB, and reads in 0.4 s.
   - In CI the build adds well under a minute.
 - **Shiny app.** Its data layer shrinks to downloading and caching one file. The pivoted data it hands to the UI keeps the same structure, so the UI doesn't change. Cold start and memory use both drop.
-- **Public extracts.** One file per plot, holding the full cleaned record at display resolution so every window preset (R13) works without another request: streamgages at the gages' own 15-minute step, from the start of the display period; groundwater hourly. Gaps are kept as breaks. The default window (R11, R12) is computed by the page from the data's own end date. The exact split is a plan detail. A metadata file carries labels, colors, coordinates, "data through" dates, and window bounds. Measured: about 140 KB gzipped for the full record at 10 months (see plan.md, Risks), so R17's budget still goes mostly to libraries.
+- **Public extracts.** One file per plot, holding the full cleaned record at display resolution so every window preset (R13) works without another request: streamgages at the gages' own 15-minute step, from the start of the display period; groundwater (smoothed) at the piezometers' own 15-minute step, snapped to the nearest step. Gaps are kept as breaks. The default window (R11, R12) is computed by the page from the data's own end date. The exact split is a plan detail. A metadata file carries labels, colors, coordinates, "data through" dates, and window bounds. Measured: about 310 KB gzipped for the full record at 10 months (see plan.md, Risks). It grows with the record, so the size check under R17 matters.
 - **Map layers.** The GeoJSON layers come from the existing map app ([FlowWest/kuulanapo-restoration-map](https://github.com/FlowWest/kuulanapo-restoration-map)) and move into this repository as the map's single source:
   - the project boundary;
   - the stream lines, which show the mainstem, West Branch, Secondary Channel and canal, so the bifurcation behind the streamgage takeaway is visible;
@@ -155,7 +155,7 @@ The old and new pipelines run in parallel until the Shiny app has switched to re
 - Temperature, precipitation, depth to groundwater, and water surface elevation aren't shown.
 - The USGS lake gage is off the preserve and isn't on the map. The lake band is labeled as Clear Lake at Lakeport.
 - GitHub Pages under FlowWest's organization is an acceptable host for the Land Trust, with no custom domain.
-- Hourly downsampling of the smoothed groundwater series is visually faithful at a 12-month scale.
+- Full 15-minute resolution for groundwater is worth its weight for now (the owner's call, 2026-12-28); if the extracts get too heavy, hourly means for older data are the first thing to try (see plan.md, Risks).
 - R17's targets (2 s, 1 MB) stand in for the intent's "without waiting".
 - The 14-day staleness threshold in R7 suits the irregular field-download history.
 - FlowWest writes the captions and the Land Trust reviews them.

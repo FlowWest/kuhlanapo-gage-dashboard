@@ -76,7 +76,7 @@ Scope: `pipeline/validate.R`, which signals a classed error so the job fails clo
 ## T09: Public extract writer
 Branch: `t09-extracts`. Depends on: T07. Requirements: R3–R5, R9, R12–R13, R17.
 
-Tests first: extract schema; gaps kept as gaps; streamgages at their own 15-minute step for the whole record; groundwater hourly; metadata file (labels, colours, coordinates, data-through dates, window bounds); Pacific times.
+Tests first: extract schema; gaps kept as gaps; streamgages at their own 15-minute step for the whole record; groundwater at its own 15-minute step; metadata file (labels, colours, coordinates, data-through dates, window bounds); Pacific times.
 
 Scope: `pipeline/extracts.R`. Record the gzipped size of the extracts in the PR. Add a size check that warns (log message and a GitHub Actions `::warning::` annotation) if the gzipped extracts exceed 700 KB, which leaves the page under the 1 MB budget (R17) with room for libraries and map layers. It must never fail the build or block publishing; a test confirms it returns a warning and not an error. Measured at planning: about 104 KB, growing about 115 KB a year. See plan.md, Risks.
 

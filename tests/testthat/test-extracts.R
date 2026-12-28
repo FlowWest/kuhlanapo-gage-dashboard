@@ -59,14 +59,18 @@ test_that("groundwater is the whole record at the piezometers' own 15-minute ste
 
 test_that("a piezometer logging off the 15-minute grid is snapped to the nearest step, on the shared time axis", {
   # some loggers run on a :05/:20/:35/:50 phase; shift one piezometer by 5 minutes
-  off <- cleaned |> mutate(timestamp = if_else(code == "PZ-B2", timestamp + minutes(5), timestamp))
+  on_grid <- cleaned |>
+    filter(category == "Piezometer", !is.na(gwe_ft_navd88_smooth), as.numeric(timestamp) %% 900 == 0) |> slice(1)
+  expect_equal(nrow(on_grid), 1L)
+  off <- cleaned |> mutate(timestamp = if_else(code == on_grid$code, timestamp + minutes(5), timestamp))
   d <- withr::local_tempdir()
   write_extracts(off, d, generated_at = generated)
   g <- jsonlite::fromJSON(file.path(d, "groundwater.json"))
   expect_true(all(diff(g$t) == 900))
   expect_true(all(g$t %% 900 == 0))
-  b2 <- cleaned |> filter(code == "PZ-B2", !is.na(gwe_ft_navd88_smooth)) |> slice(100)
-  expect_equal(g$series[["PZ-B2"]][match(as.numeric(b2$timestamp), g$t)], round(b2$gwe_ft_navd88_smooth, 2))
+  # the reading that was on the grid moved to :05 and comes back to its own step
+  expect_equal(g$series[[on_grid$code]][match(as.numeric(on_grid$timestamp), g$t)],
+               round(on_grid$gwe_ft_navd88_smooth, 2))
 })
 
 test_that("the streamgage extract is the whole record at the gages' own 15-minute step, to the latest gage reading", {

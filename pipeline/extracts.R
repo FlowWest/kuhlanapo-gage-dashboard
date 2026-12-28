@@ -6,7 +6,7 @@
 #                             whole record from the display start
 #   groundwater.json          smoothed groundwater elevation (ft NAVD88) per
 #                             piezometer, plus Clear Lake level, at the
-#                             piezometers' own 15-minute step, same span rule
+#                             piezometers' own 15-minute step, snapped to the nearest step
 #   meta.json                 labels, colours, units, datum, data-through dates,
 #                             window bounds, optional coordinates
 #
@@ -60,7 +60,7 @@ bin_series <- function(df, value, codes, step_s, from, to) {
   out <- list()
   b <- df |>
     filter(!is.na(.data[[value]])) |>
-    mutate(bin = floor(as.numeric(timestamp) / step_s) * step_s) |>
+    mutate(bin = round(as.numeric(timestamp) / step_s) * step_s) |>
     summarise(v = mean(.data[[value]]), .by = c(code, bin))
   for (cd in codes) {
     x <- b[b$code == cd, ]
@@ -69,9 +69,11 @@ bin_series <- function(df, value, codes, step_s, from, to) {
   list(t = grid, series = out)
 }
 
-# Pacific offsets are whole hours, so floor(epoch/900) lines up with Pacific 15-minute
-# steps. The cleaned readings are already on the 15-minute step (clean.R rounds
-# timestamps to it), so binning at 900 s keeps each reading as it is.
+# Pacific offsets are whole hours, so epoch/900 lines up with Pacific 15-minute steps.
+# Readings go to the nearest step (the same rule clean.R uses for the gages, which
+# are therefore unchanged). The piezometers log every 15 minutes too, but some on a
+# 5-minute phase (:05, :20, :35, :50), so they are snapped to the shared time axis;
+# a step with two readings (a logger clock change) is their mean.
 
 extract_tables <- function(cleaned, display_start = cleaned_metadata()$display_start) {
   d <- cleaned |>
@@ -84,13 +86,13 @@ extract_tables <- function(cleaned, display_start = cleaned_metadata()$display_s
   piezo_codes <- sort(as.character(sites$code[sites$category == "Piezometer"]))
 
   g_end <- max(gages$timestamp); p_end <- max(pzs$timestamp)
-  q15  <- function(x) floor(as.numeric(x) / 900) * 900
+  q15  <- function(x) round(as.numeric(x) / 900) * 900
 
   streamgages <- bin_series(gages, "depth", gage_codes, 900, q15(min(gages$timestamp)), q15(g_end))
 
   gw <- bin_series(pzs, "gwe_ft_navd88_smooth", piezo_codes, 900, q15(min(pzs$timestamp)), q15(p_end))
   lake <- d |> mutate(code = "lake_level") |>
-    (\(x) bin_series(x, "lake_level", "lake_level", 3600, gw$t[1], gw$t[length(gw$t)]))()
+    (\(x) bin_series(x, "lake_level", "lake_level", 900, gw$t[1], gw$t[length(gw$t)]))()
   gw$series$lake_level <- lake$series$lake_level
 
   list(streamgages = streamgages, groundwater = gw,
