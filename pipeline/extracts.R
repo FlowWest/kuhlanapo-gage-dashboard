@@ -2,18 +2,18 @@
 # plot at display resolution, holding the whole record from the display start so
 # every window preset works without another request, plus a metadata file.
 #
-#   streamgages_hourly.json   depth (ft) per gage, hourly means, whole record
-#   streamgages_15min.json    depth (ft) per gage, 15 minutes, last 30 days
+#   streamgages.json          depth (ft) per gage at the gages' own 15-minute step,
+#                             whole record from the display start
 #   groundwater_hourly.json   smoothed groundwater elevation (ft NAVD88) per
 #                             piezometer, plus Clear Lake level, hourly means
 #   meta.json                 labels, colours, units, datum, data-through dates,
 #                             window bounds, optional coordinates
 #
 # Format: {"t": [epoch seconds...], "series": {"MC-01": [...]}} with values rounded
-# to 2 decimals (what the app shows; halves the size) and `null` for a gap. Every hour (or 15 minutes) between the first
-# and last reading is present, so a missing stretch is a break in the line, never
-# an interpolated one. Dry streams are 0; missing data is null. Times in meta.json
-# are ISO 8601 in Pacific time.
+# to 2 decimals (what the app shows; halves the size) and `null` for a gap. Every
+# step between the first and last reading is present, so a missing stretch is a
+# break in the line, never an interpolated one. Dry streams are 0; missing data is
+# null. Times in meta.json are ISO 8601 in Pacific time.
 #
 # Needs global.R and pipeline/clean.R sourced first.
 
@@ -68,8 +68,10 @@ bin_series <- function(df, value, codes, step_s, from, to) {
   list(t = grid, series = out)
 }
 
-# Hourly bins are Pacific hours; Pacific offsets are whole hours, so floor(epoch/3600)
-# lines up with them. The same holds for 15 minutes.
+# Pacific offsets are whole hours, so floor(epoch/3600) lines up with Pacific hours;
+# the same holds for 15 minutes. The cleaned gage readings are already on the
+# 15-minute step (clean.R rounds timestamps to it), so binning at 900 s keeps each
+# reading as it is.
 
 extract_tables <- function(cleaned, display_start = cleaned_metadata()$display_start) {
   d <- cleaned |>
@@ -85,16 +87,14 @@ extract_tables <- function(cleaned, display_start = cleaned_metadata()$display_s
   hour <- function(x) floor(as.numeric(x) / 3600) * 3600
   q15  <- function(x) floor(as.numeric(x) / 900) * 900
 
-  g_hourly <- bin_series(gages, "depth", gage_codes, 3600, hour(min(gages$timestamp)), hour(g_end))
-  start_15 <- ceiling(as.numeric(g_end - days(30)) / 900) * 900
-  g_15min  <- bin_series(gages, "depth", gage_codes, 900, max(start_15, q15(min(gages$timestamp))), q15(g_end))
+  streamgages <- bin_series(gages, "depth", gage_codes, 900, q15(min(gages$timestamp)), q15(g_end))
 
   gw <- bin_series(pzs, "gwe_ft_navd88_smooth", piezo_codes, 3600, hour(min(pzs$timestamp)), hour(p_end))
   lake <- d |> mutate(code = "lake_level") |>
     (\(x) bin_series(x, "lake_level", "lake_level", 3600, gw$t[1], gw$t[length(gw$t)]))()
   gw$series$lake_level <- lake$series$lake_level
 
-  list(streamgages_hourly = g_hourly, streamgages_15min = g_15min, groundwater_hourly = gw,
+  list(streamgages = streamgages, groundwater_hourly = gw,
        ends = list(streamgages = g_end, groundwater = p_end),
        flowing = any(gages$depth[gages$timestamp > g_end - days(30)] > 0, na.rm = TRUE))
 }
@@ -165,7 +165,7 @@ write_json_file <- function(x, path) {
   jsonlite::write_json(x, path, auto_unbox = TRUE, na = "null", digits = NA, pretty = FALSE)
 }
 
-# Write the three extracts and meta.json into `out_dir`. `coords` is an optional
+# Write the two extracts and meta.json into `out_dir`. `coords` is an optional
 # data frame (code, lon, lat) added to the locations in meta.json. Returns the file
 # paths, the metadata and the size check.
 write_extracts <- function(cleaned, out_dir, generated_at = Sys.time(), coords = NULL) {
@@ -173,13 +173,11 @@ write_extracts <- function(cleaned, out_dir, generated_at = Sys.time(), coords =
   tb <- extract_tables(cleaned)
   as_json <- function(x) list(t = I(x$t), series = lapply(x$series, I))
 
-  files <- file.path(out_dir, c("streamgages_hourly.json", "streamgages_15min.json",
-                                "groundwater_hourly.json", "meta.json"))
-  write_json_file(as_json(tb$streamgages_hourly), files[1])
-  write_json_file(as_json(tb$streamgages_15min),  files[2])
-  write_json_file(as_json(tb$groundwater_hourly), files[3])
+  files <- file.path(out_dir, c("streamgages.json", "groundwater_hourly.json", "meta.json"))
+  write_json_file(as_json(tb$streamgages),        files[1])
+  write_json_file(as_json(tb$groundwater_hourly), files[2])
   meta <- extract_metadata(tb, generated_at, coords)
-  write_json_file(meta, files[4])
+  write_json_file(meta, files[3])
 
   list(files = files, meta = meta, sizes = check_extract_size(out_dir))
 }
