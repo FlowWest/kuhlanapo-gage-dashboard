@@ -25,7 +25,7 @@ piezo_codes <- c("PZ-A1", "PZ-A2", "PZ-A3", "PZ-B1", "PZ-B2", "PZ-B3", "PZ-B4", 
 
 test_that("one file per plot and a metadata file are written", {
   expect_setequal(basename(res$files),
-                  c("streamgages.json", "groundwater_hourly.json", "meta.json"))
+                  c("streamgages.json", "groundwater.json", "meta.json"))
   expect_true(all(file.exists(res$files)))
 })
 
@@ -34,13 +34,13 @@ test_that("each extract has times and one aligned series per location, all locat
   expect_named(x, c("t", "series"), ignore.order = TRUE)
   expect_setequal(names(x$series), gage_codes)
   expect_true(all(lengths(x$series) == length(x$t)))
-  g <- read_json("groundwater_hourly.json")
+  g <- read_json("groundwater.json")
   expect_setequal(names(g$series), c(piezo_codes, "lake_level"))
   expect_true(all(lengths(g$series) == length(g$t)))
 })
 
 test_that("times are increasing whole epoch seconds", {
-  for (f in c("streamgages.json", "groundwater_hourly.json")) {
+  for (f in c("streamgages.json", "groundwater.json")) {
     t <- read_json(f)$t
     expect_true(all(diff(t) > 0), info = f)
     expect_true(all(t == round(t)), info = f)
@@ -49,10 +49,12 @@ test_that("times are increasing whole epoch seconds", {
 
 # ---- resolution and Pacific time ---------------------------------------------
 
-test_that("groundwater sits on a regular Pacific hour grid", {
-  t <- epoch(read_json("groundwater_hourly.json")$t)
-  expect_true(all(minute(t) == 0 & second(t) == 0))
-  expect_true(all(diff(as.numeric(t)) == 3600))
+test_that("groundwater is the whole record at the piezometers' own 15-minute step, to the latest piezometer reading", {
+  t <- epoch(read_json("groundwater.json")$t)
+  pz <- cleaned |> filter(category == "Piezometer", timestamp >= cleaned_metadata()$display_start)
+  expect_true(all(diff(as.numeric(t)) == 900))
+  expect_equal(min(t), min(pz$timestamp))
+  expect_equal(max(t), max(pz$timestamp))
 })
 
 test_that("the streamgage extract is the whole record at the gages' own 15-minute step, to the latest gage reading", {
@@ -74,11 +76,9 @@ test_that("streamgage values are the cleaned 15-minute readings themselves, roun
 })
 
 test_that("groundwater uses the smoothed elevation, plus the lake level", {
-  p <- cleaned |> filter(code == "PZ-B2", !is.na(gwe_ft_navd88_smooth)) |>
-    mutate(hr = floor_date(timestamp, "hour")) |>
-    summarise(v = mean(gwe_ft_navd88_smooth), .by = hr) |> slice(100)
-  g <- read_json("groundwater_hourly.json")
-  expect_equal(g$series[["PZ-B2"]][match(as.numeric(p$hr), g$t)], round(p$v, 2))
+  p <- cleaned |> filter(code == "PZ-B2", !is.na(gwe_ft_navd88_smooth)) |> slice(100)
+  g <- read_json("groundwater.json")
+  expect_equal(g$series[["PZ-B2"]][match(as.numeric(p$timestamp), g$t)], round(p$gwe_ft_navd88_smooth, 2))
   expect_true(any(!is.na(g$series$lake_level)))
 })
 
@@ -91,17 +91,17 @@ test_that("dry streams are zero, and missing data is a gap (null), never zero", 
 })
 
 test_that("a dry well and a missing stretch stay gaps in the groundwater series", {
-  g <- read_json("groundwater_hourly.json")$series
+  g <- read_json("groundwater.json")$series
   c3 <- g[["PZ-C3"]]
   expect_gt(sum(is.na(c3)), 100)               # dry well: masked, no flatline
   expect_false(any(c3 == 0, na.rm = TRUE))
-  # hours with no readings between two readings are gaps, not interpolated
+  # steps with no reading between two readings are gaps, not interpolated
   b2 <- cleaned |> filter(code == "PZ-B2")
   hole <- b2$timestamp[2000] + hours(0)
   cut <- cleaned |> filter(!(code == "PZ-B2" & timestamp >= floor_date(hole, "day") & timestamp < floor_date(hole, "day") + days(2)))
   d2 <- withr::local_tempdir()
   write_extracts(cut, d2, generated_at = generated)
-  gg <- jsonlite::fromJSON(file.path(d2, "groundwater_hourly.json"))
+  gg <- jsonlite::fromJSON(file.path(d2, "groundwater.json"))
   t <- epoch(gg$t)
   inside <- t >= floor_date(hole, "day") + hours(1) & t < floor_date(hole, "day") + days(2) - hours(1)
   expect_true(all(is.na(gg$series[["PZ-B2"]][inside])))
