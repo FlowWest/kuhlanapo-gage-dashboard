@@ -12,7 +12,7 @@ Commands below come from the repo itself and CLAUDE.md. There is no test runner 
 - `scripts/build_data.R` (new): the build step. It cleans, validates, and writes the cleaned dataset and the public extracts.
 - `scripts/publish_data.sh` (new): release logic using the `gh` CLI. It uploads to a staging release, promotes to `data-latest`, moves the old files to `data-previous`, writes weekly `data-snapshot-<date>` releases (keeps 8, prunes only that prefix), and writes the monthly `data-archive` (R29, R35).
 - `pipeline/clean.R` (new): `build_df_pivot()` moves here from `global.R`, builds both smoothed and unsmoothed columns, drops invalid pre-deployment readings (before 2025-12-03), and passes the KuhlaʼNapo troll-QA values explicitly (R24, R25).
-- `pipeline/validate.R` (new): required columns and types, timestamps within the deployment period, and row-count and latest-date comparison with the last published data (R34).
+- `pipeline/validate.R` (new): required columns and types, timestamps within the deployment period, no duplicate readings, and a comparison with the last published data: every published (site, time) reading still present, no values turned into NA, no older latest-reading date (R34).
 - `pipeline/extracts.R` (new): writes the public extracts (streamgages and groundwater, both at their own 15-minute step) and the metadata JSON.
 - `global.R`: keeps site, sensor and colour metadata and `join_piezo_meta()`. The troll QA functions, `build_df_pivot()` and the prep helpers leave it.
 - `data-raw/report_figures.Rmd`: sources `pipeline/clean.R` and reads the downloaded cleaned dataset. Figure output must not change (R28).

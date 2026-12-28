@@ -69,7 +69,7 @@ Scope: a single dataset holding both variants as columns, plus the shared displa
 ## T08: Validation of fetched and cleaned data
 Branch: `t08-validation`. Depends on: T07. Requirements: R34, R29.
 
-Tests first: one failing-input test per check: missing column, wrong type, timestamps outside the deployment period, a sharp row-count drop, an older latest reading than the last published data. Plus a passing case.
+Tests first: one failing-input test per check: missing column, wrong type, timestamps outside the deployment period, a missing reading (including one hidden by new rows, and a shifted timestamp with the same row count), values turned into NA, duplicate readings, an older latest reading than the last published data. Plus a passing case.
 
 Scope: `pipeline/validate.R`, which signals a classed error so the job fails closed.
 
