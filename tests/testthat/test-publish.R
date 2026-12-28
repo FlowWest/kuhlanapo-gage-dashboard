@@ -139,7 +139,12 @@ test_that("a snapshot is written when none exists, and not again within a week",
   res <- publish(c("publish", "--dir", s), today = "2026-01-05")
   expect_equal(res$status, 0L, info = paste(res$out, collapse = "\n"))
   expect_match(result_line(res), paste0("snapshot=", tag("snapshot-2026-01-05")), fixed = TRUE)
-  expect_equal(release_content(tag("snapshot-2026-01-05")), md5_of(s))
+  # the whole release, so a restore is consistent: this run's files and the one that
+  # another workflow owns (precip.rds, added to data-latest in an earlier test)
+  snap <- release_content(tag("snapshot-2026-01-05"))
+  expect_equal(snap, release_content(tag("latest")))
+  expect_true("precip.rds" %in% names(snap))
+  expect_equal(snap[c("a.rds", "b.rds")], md5_of(s))
 
   res2 <- publish(c("publish", "--dir", new_set()), today = "2026-01-08")
   expect_match(result_line(res2), "snapshot=none")
@@ -175,17 +180,20 @@ test_that("only the newest 8 data-snapshot-* releases are kept, and nothing else
 test_that("the archive gets one dated copy of each file per month, and is never pruned", {
   # the January publishes above already archived January (once, from the first of them)
   jan <- release_content(tag("archive"))
-  expect_equal(names(jan), c("a-2026-01.rds", "b-2026-01.rds"))
+  expect_equal(names(jan), c("a-2026-01.rds", "b-2026-01.rds", "precip-2026-01.rds"))
   first_jan <- release_content(tag("snapshot-2026-01-05"))
-  expect_equal(unname(jan), unname(first_jan[c("a.rds", "b.rds")]))
+  expect_equal(unname(jan), unname(first_jan[c("a.rds", "b.rds", "precip.rds")]))
 
   s <- new_set()
   res <- publish(c("publish", "--dir", s), today = "2026-02-03")
   expect_equal(res$status, 0L, info = paste(res$out, collapse = "\n"))
   expect_match(result_line(res), "archive=2026-02")
-  expect_equal(asset_names(tag("archive")), sort(c(names(jan), "a-2026-02.rds", "b-2026-02.rds")))
+  feb <- c("a-2026-02.rds", "b-2026-02.rds", "precip-2026-02.rds")
+  expect_equal(asset_names(tag("archive")), sort(c(names(jan), feb)))
   arc <- release_content(tag("archive"))
-  expect_equal(unname(arc[c("a-2026-02.rds", "b-2026-02.rds")]), unname(md5_of(s)[c("a.rds", "b.rds")]))
+  live <- release_content(tag("latest"))
+  expect_equal(unname(arc[feb]), unname(live[c("a.rds", "b.rds", "precip.rds")]))
+  expect_equal(unname(arc[feb[1:2]]), unname(md5_of(s)[c("a.rds", "b.rds")]))
   expect_equal(arc[names(jan)], jan)                                        # January untouched
 
   # same month again: nothing added, nothing replaced
@@ -197,7 +205,7 @@ test_that("the archive gets one dated copy of each file per month, and is never 
   res3 <- publish(c("publish", "--dir", new_set()), today = "2026-03-02")
   expect_match(result_line(res3), "archive=2026-03")
   expect_equal(asset_names(tag("archive")),
-               sort(c(names(jan), "a-2026-02.rds", "b-2026-02.rds", "a-2026-03.rds", "b-2026-03.rds")))
+               sort(c(names(jan), feb, "a-2026-03.rds", "b-2026-03.rds", "precip-2026-03.rds")))
 
   # even pruning every snapshot leaves the archive, latest and previous alone
   expect_equal(publish("prune-snapshots", env = "KEEP_SNAPSHOTS=0")$status, 0L)
