@@ -90,7 +90,7 @@ Scope: `scripts/publish_data.sh`, `docs/data-pipeline.md` with the manual restor
 ## T11: Fetch scripts on release assets, with logging, timeouts and exit codes
 Branch: `t11-fetch-scripts`. Depends on: T05, T10. Requirements: R22, R31, R38.
 
-Tests first: per-location fetch errors are logged and counted, not dropped; a failed fetch exits non-zero; timeouts are set.
+Tests first: per-location fetch errors are logged and counted, not dropped; a failed fetch exits non-zero; timeouts are set; downloads of the release assets retry a few times (a 404 or a dropped connection followed by success is retried, repeated failure errors), because replacing an asset leaves a moment in which it returns 404 (see `docs/data-pipeline.md`).
 
 Scope: `fetch_hydrovu.R` (piezometers fetched daily, using the rhydrovu file-sync helper) and `fetch_usgs_lake_level.R`. Time a full daily run including PZ-B3 and PZ-C3 and record it in the PR (concern 3).
 
@@ -147,7 +147,7 @@ Scope: generate the extracts into the Pages artifact on each run (never committe
 ## T20: Shiny app reads the cleaned dataset (dev app first)
 Branch: `t20-shiny-cleaned-data`. Depends on: T07, T10. Requirements: R26, R27.
 
-Tests first: a unit test that the loader returns the same structure the UI got before, for the default and `?smooth` cases.
+Tests first: a unit test that the loader returns the same structure the UI got before, for the default and `?smooth` cases; and that a download which fails once (404) and then succeeds is retried instead of failing the app, because replacing a release asset leaves a moment in which it returns 404.
 
 Scope: replace the cache and merge logic in `app.R` with download and cache of one file; move the date picker's minimum and the data filter to the shared display start (2025-12-05 08:00 PT), so Shiny and the page begin together (it is currently 2025-12-06); update `.rscignore`. Deploy only to the dev app (`kuhlanapo-gage-dashboard-dev-gw`) and smoke-test default, `?mode=stage`, `?mode=piezo` and `?smooth`. Check that the page directory is not in the bundle.
 
