@@ -25,25 +25,22 @@ piezo_codes <- c("PZ-A1", "PZ-A2", "PZ-A3", "PZ-B1", "PZ-B2", "PZ-B3", "PZ-B4", 
 
 test_that("one file per plot and a metadata file are written", {
   expect_setequal(basename(res$files),
-                  c("streamgages_hourly.json", "streamgages_15min.json",
-                    "groundwater_hourly.json", "meta.json"))
+                  c("streamgages.json", "groundwater_hourly.json", "meta.json"))
   expect_true(all(file.exists(res$files)))
 })
 
 test_that("each extract has times and one aligned series per location, all locations present", {
-  for (f in c("streamgages_hourly.json", "streamgages_15min.json")) {
-    x <- read_json(f)
-    expect_named(x, c("t", "series"), ignore.order = TRUE)
-    expect_setequal(names(x$series), gage_codes)
-    expect_true(all(lengths(x$series) == length(x$t)), info = f)
-  }
+  x <- read_json("streamgages.json")
+  expect_named(x, c("t", "series"), ignore.order = TRUE)
+  expect_setequal(names(x$series), gage_codes)
+  expect_true(all(lengths(x$series) == length(x$t)))
   g <- read_json("groundwater_hourly.json")
   expect_setequal(names(g$series), c(piezo_codes, "lake_level"))
   expect_true(all(lengths(g$series) == length(g$t)))
 })
 
 test_that("times are increasing whole epoch seconds", {
-  for (f in c("streamgages_hourly.json", "streamgages_15min.json", "groundwater_hourly.json")) {
+  for (f in c("streamgages.json", "groundwater_hourly.json")) {
     t <- read_json(f)$t
     expect_true(all(diff(t) > 0), info = f)
     expect_true(all(t == round(t)), info = f)
@@ -52,32 +49,28 @@ test_that("times are increasing whole epoch seconds", {
 
 # ---- resolution and Pacific time ---------------------------------------------
 
-test_that("hourly extracts sit on a regular Pacific hour grid", {
-  for (f in c("streamgages_hourly.json", "groundwater_hourly.json")) {
-    t <- epoch(read_json(f)$t)
-    expect_true(all(minute(t) == 0 & second(t) == 0), info = f)
-    expect_true(all(diff(as.numeric(t)) == 3600), info = f)
-  }
+test_that("groundwater sits on a regular Pacific hour grid", {
+  t <- epoch(read_json("groundwater_hourly.json")$t)
+  expect_true(all(minute(t) == 0 & second(t) == 0))
+  expect_true(all(diff(as.numeric(t)) == 3600))
 })
 
-test_that("the 15-minute streamgage extract covers the last 30 days up to the latest gage reading", {
-  x <- read_json("streamgages_15min.json")
+test_that("the streamgage extract is the whole record at the gages' own 15-minute step, to the latest gage reading", {
+  x <- read_json("streamgages.json")
   t <- epoch(x$t)
-  latest <- max(cleaned$timestamp[cleaned$category == "Stage Gage"])
+  gage <- cleaned |> filter(category == "Stage Gage", timestamp >= cleaned_metadata()$display_start)
   expect_true(all(diff(as.numeric(t)) == 900))
-  expect_equal(max(t), latest)
-  expect_gte(min(t), latest - days(30))
-  expect_lt(min(t), latest - days(30) + minutes(15) + 1)
+  expect_equal(max(t), max(gage$timestamp))
+  expect_equal(min(t), min(gage$timestamp))                 # not trimmed to a recent window
+  expect_gt(as.numeric(difftime(max(t), min(t), units = "days")), 60)
 })
 
-test_that("hourly values are hourly means of the cleaned readings, rounded to 2 decimals (the precision the app shows)", {
-  mc <- cleaned |> filter(code == "MC-01", !is.na(depth)) |>
-    mutate(hr = floor_date(timestamp, "hour")) |>
-    summarise(v = mean(depth), .by = hr) |> filter(v > 0.2) |> slice(5)
-  x <- read_json("streamgages_hourly.json")
-  i <- match(as.numeric(mc$hr), x$t)
+test_that("streamgage values are the cleaned 15-minute readings themselves, rounded to 2 decimals (the precision the app shows)", {
+  mc <- cleaned |> filter(code == "MC-01", !is.na(depth), depth > 0.2) |> slice(5)
+  x <- read_json("streamgages.json")
+  i <- match(as.numeric(mc$timestamp), x$t)
   expect_false(is.na(i))
-  expect_equal(x$series[["MC-01"]][i], round(mc$v, 2))
+  expect_equal(x$series[["MC-01"]][i], round(mc$depth, 2))
 })
 
 test_that("groundwater uses the smoothed elevation, plus the lake level", {
@@ -92,7 +85,7 @@ test_that("groundwater uses the smoothed elevation, plus the lake level", {
 # ---- gaps ------------------------------------------------------------------
 
 test_that("dry streams are zero, and missing data is a gap (null), never zero", {
-  x <- read_json("streamgages_hourly.json")$series
+  x <- read_json("streamgages.json")$series
   expect_true(any(x[["MC-01"]] == 0, na.rm = TRUE))      # dry = zero
   expect_true(all(is.na(x[["MC-02"]])))                  # no data at all = all gaps
 })
@@ -121,7 +114,7 @@ test_that("readings before the display start are not in the extracts", {
     mutate(timestamp = as.POSIXct("2025-12-03 12:00", tz = PT), depth = 9.99)
   d <- withr::local_tempdir()
   write_extracts(bind_rows(early, cleaned), d, generated_at = generated)
-  x <- jsonlite::fromJSON(file.path(d, "streamgages_hourly.json"))
+  x <- jsonlite::fromJSON(file.path(d, "streamgages.json"))
   expect_gte(min(epoch(x$t)), cleaned_metadata()$display_start)
   expect_false(any(x$series[["MC-01"]] == 9.99, na.rm = TRUE))
 })
