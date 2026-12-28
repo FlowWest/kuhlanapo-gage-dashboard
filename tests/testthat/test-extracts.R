@@ -70,14 +70,14 @@ test_that("the 15-minute streamgage extract covers the last 30 days up to the la
   expect_lt(min(t), latest - days(30) + minutes(15) + 1)
 })
 
-test_that("hourly values are hourly means of the cleaned readings, rounded", {
+test_that("hourly values are hourly means of the cleaned readings, rounded to 2 decimals (the precision the app shows)", {
   mc <- cleaned |> filter(code == "MC-01", !is.na(depth)) |>
     mutate(hr = floor_date(timestamp, "hour")) |>
     summarise(v = mean(depth), .by = hr) |> filter(v > 0.2) |> slice(5)
   x <- read_json("streamgages_hourly.json")
   i <- match(as.numeric(mc$hr), x$t)
   expect_false(is.na(i))
-  expect_equal(x$series[["MC-01"]][i], round(mc$v, 3))
+  expect_equal(x$series[["MC-01"]][i], round(mc$v, 2))
 })
 
 test_that("groundwater uses the smoothed elevation, plus the lake level", {
@@ -85,7 +85,7 @@ test_that("groundwater uses the smoothed elevation, plus the lake level", {
     mutate(hr = floor_date(timestamp, "hour")) |>
     summarise(v = mean(gwe_ft_navd88_smooth), .by = hr) |> slice(100)
   g <- read_json("groundwater_hourly.json")
-  expect_equal(g$series[["PZ-B2"]][match(as.numeric(p$hr), g$t)], round(p$v, 3))
+  expect_equal(g$series[["PZ-B2"]][match(as.numeric(p$hr), g$t)], round(p$v, 2))
   expect_true(any(!is.na(g$series$lake_level)))
 })
 
