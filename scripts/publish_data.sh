@@ -11,12 +11,14 @@
 #   3. copies what is in data-latest to data-previous (the last validated set);
 #   4. replaces the files in data-latest, and checks them; if any step fails, the old
 #      files are put back (exit 2);
-#   5. unless --no-backups: writes a weekly snapshot release data-snapshot-<date>
-#      (if the newest is a week old or there is none) and prunes to the newest 8, and
-#      adds this month's copy of each file to the data-archive release (if missing).
+#   5. unless --no-backups: takes the whole of data-latest as it is now (including files
+#      other workflows own, such as the NLDAS precipitation file, so a restore is
+#      consistent) and writes it as a weekly snapshot release data-snapshot-<date>
+#      (if the newest is a week old or there is none), prunes to the newest 8, and adds
+#      this month's copy of each file to the data-archive release (if missing).
 #      A failure here is reported with exit 3 after the data is already live.
-# Assets in data-latest that are not in DIR (the NLDAS precipitation file belongs to
-# another workflow) are never changed or deleted. `data-archive` is never deleted from.
+# Assets in data-latest that are not in DIR are never changed or deleted by the promotion.
+# `data-archive` is never deleted from.
 #
 # Environment: REPO (default $GITHUB_REPOSITORY), TAG_PREFIX (default "data"; tests use
 # a scratch prefix so they never touch the real tags), KEEP_SNAPSHOTS (8),
@@ -272,9 +274,18 @@ publish() {
   # 5. backups (the data is live already; a failure here is reported, not rolled back)
   local snap=none arc=none status=0
   if (( backups )); then
-    snap=$(write_snapshot_if_due "$dir" "${files[@]}") || { snap=failed; status=3; }
+    # back up the whole release as it is now, not just the files of this run
+    local live="$TMP/live" livefiles=()
+    mkdir -p "$live"
+    if gh release download "$LATEST" -R "$REPO" -D "$live" --clobber >/dev/null; then
+      mapfile -t livefiles < <(find "$live" -maxdepth 1 -type f -printf '%f\n' | sort)
+      snap=$(write_snapshot_if_due "$live" "${livefiles[@]}") || { snap=failed; status=3; }
+      arc=$(write_archive_if_due "$live" "${livefiles[@]}") || { arc=failed; status=3; }
+    else
+      log "cannot download $LATEST for the backups"
+      snap=failed; arc=failed; status=3
+    fi
     prune_snapshots || status=3
-    arc=$(write_archive_if_due "$dir" "${files[@]}") || { arc=failed; status=3; }
   fi
   emit_result true "$snap" "$arc"
   (( status == 0 )) || fail "the data is published, but a backup step failed (snapshot=$snap archive=$arc)" 3

@@ -13,13 +13,14 @@ git, so the repository history does not grow (R32).
 | --- | --- | --- |
 | `data-latest` | The current data set: the raw files and the cleaned dataset. The Shiny app, the build and local work read `https://github.com/FlowWest/kuhlanapo-gage-dashboard/releases/download/data-latest/<file>`. | Every successful daily run |
 | `data-previous` | The set that was in `data-latest` before the last publish (the last validated set). | Every successful daily run |
-| `data-snapshot-<YYYY-MM-DD>` | A dated copy of the published files, written when the newest snapshot is a week old. The newest 8 are kept; older ones are deleted. | Weekly |
-| `data-archive` | One copy of each file per month, named `<file>-<YYYY-MM>.<ext>` (for example `gage_data-2026-03.rds`). **Never pruned or deleted from.** | Monthly |
+| `data-snapshot-<YYYY-MM-DD>` | A dated copy of the whole of `data-latest` (including the precipitation file), written when the newest snapshot is a week old. The newest 8 are kept; older ones are deleted. | Weekly |
+| `data-archive` | One copy of each file in `data-latest` per month, named `<file>-<YYYY-MM>.<ext>` (for example `gage_data-2026-03.rds`). **Never pruned or deleted from.** | Monthly |
 | `data-staging` | The candidate set of the latest run, uploaded and checked before anything is promoted. Safe to ignore. | Every run |
 
 The NLDAS precipitation file lives in `data-latest` too but belongs to its own workflow.
-The publish script never changes or deletes assets it was not given, so it is copied to
-`data-previous` but is not part of snapshots or the archive. It can be re-fetched from NLDAS.
+The publish script never changes or deletes assets it was not given. Backups are taken of
+the whole release, so `data-previous`, the snapshots and the archive all include it and a
+restore is consistent.
 
 ## How a publish works
 
@@ -30,12 +31,14 @@ The publish script never changes or deletes assets it was not given, so it is co
 3. copies the current `data-latest` files to `data-previous`;
 4. replaces the files in `data-latest` one by one and verifies them; if anything fails, the
    old files are put back and the script exits 2;
-5. writes the weekly snapshot and prunes to 8, and adds this month's archive copies.
+5. downloads the whole of `data-latest`, writes the weekly snapshot from it, prunes to 8, and adds this month's archive copies.
    If one of these fails the data is already live, and the script exits 3.
 
 Pruning only ever deletes releases whose tag is exactly `data-snapshot-<YYYY-MM-DD>`; the
 script refuses to delete any other release. Replacing an asset takes a moment in which a
-reader could get a 404 for that file; nothing retries around it.
+reader could get a 404 for that file. The scripts and the app that read `data-latest` retry
+a failed download a few times, a few seconds apart, so a reader that hits that moment
+simply gets the file on the next try *(T11, T20)*.
 
 The script prints `PUBLISH_RESULT promoted=... snapshot=... archive=...`, which the workflow
 writes to the run log *(T12)*. Its tests run against scratch releases named
