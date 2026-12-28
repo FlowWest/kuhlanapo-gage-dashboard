@@ -74,6 +74,12 @@ prep_hydrovu <- function(df) slim_hydrovu(standardize_hydrovu_cols(df))
 # can never drift out of sync the way the piezometer depth cleaning did.
 # `ts_data`/`ll_data` must already be resolved data frames (call reactives
 # like `ts_data()` before passing them in).
+#
+# With `smooth = FALSE` the result has the original columns only. With
+# `smooth = TRUE` it also has `depth_smooth`, `gwe_ft_navd88_smooth` and
+# `gw_depth_ft_smooth` (the daily groundwater cycle suppressed; equal to the
+# original column for stage gages), computed in the same pass. use_smoothed()
+# swaps them in for the originals, for the app's `?smooth` view.
 build_df_pivot <- function(ts_data, ll_data, smooth = FALSE) {
 
   # 2025BAROK01 (the BaroTroll) is the shared, gap-free atmospheric Baro
@@ -166,9 +172,9 @@ build_df_pivot <- function(ts_data, ll_data, smooth = FALSE) {
                            rlang::exec(rhydrovu::clean_piezo_depth, timestamp, depth,
                                          !!!KUHLANAPO_QA$piezo),
                            depth)) |>
-    # optionally suppress the daily groundwater cycle for display (see
-    # remove_diurnal); the app turns it on with ?smooth
-    mutate(depth = if (smooth && first(category) == "Piezometer") rlang::exec(rhydrovu::remove_diurnal, timestamp, depth, !!!KUHLANAPO_QA$diurnal) else depth) |>
+    # a second depth with the daily groundwater cycle suppressed, for display
+    # (see remove_diurnal); the app uses it with ?smooth
+    mutate(depth_smooth = if (smooth && first(category) == "Piezometer") rlang::exec(rhydrovu::remove_diurnal, timestamp, depth, !!!KUHLANAPO_QA$diurnal) else depth) |>
     ungroup() |>
     # calculate groundwater elevation
     # depth of 0 means the water is below the transducer (dry well), so the
@@ -179,8 +185,58 @@ build_df_pivot <- function(ts_data, ll_data, smooth = FALSE) {
                                    NA),
            gw_depth_ft = if_else(category == "Piezometer",
                                  gse_ft_navd88 - gwe_ft_navd88,
-                                 NA)
+                                 NA),
+           # the same two, from the smoothed depth
+           gwe_ft_navd88_smooth = if_else(category == "Piezometer" & depth_smooth > 0,
+                                          tdx_ft_navd88 + depth_smooth,
+                                          NA),
+           gw_depth_ft_smooth = if_else(category == "Piezometer",
+                                        gse_ft_navd88 - gwe_ft_navd88_smooth,
+                                        NA)
            ) |>
-    select(-name, -gse_ft_navd88, -tdx_ft_navd88)
+    select(-name, -gse_ft_navd88, -tdx_ft_navd88) |>
+    # without `smooth` the extra columns would only be copies
+    (\(d) if (smooth) relocate(d, all_of(unname(SMOOTHED_COLUMNS)), .after = last_col())
+            else select(d, -all_of(unname(SMOOTHED_COLUMNS))))()
 }
 
+# Use the smoothed columns in place of the originals (and drop them): what the
+# app does for `?smooth`. A no-op if there are no smoothed columns.
+use_smoothed <- function(df) {
+  have <- SMOOTHED_COLUMNS[SMOOTHED_COLUMNS %in% names(df)]
+  for (col in names(have)) df[[col]] <- df[[have[[col]]]]
+  df[setdiff(names(df), unname(have))]
+}
+
+
+# ---- the cleaned dataset ----------------------------------------------------
+
+# Readings stamped before the network's first real reading are invalid (21 rows
+# are stamped 1970-01-01) and are dropped. Real readings from 2025-12-03 11:00 PT (19:00 UTC)
+# on are kept.
+DEPLOYMENT_START <- as.POSIXct("2025-12-03", tz = "America/Los_Angeles")
+
+# Where both views start showing data: the start of the deployment record, chosen
+# by the product owner. Readings before it stay in the dataset; this is exported
+# as metadata for the views to apply, never applied by cleaning.
+DISPLAY_START <- as.POSIXct("2025-12-05 08:00", tz = "America/Los_Angeles")
+
+# Columns the `?smooth` view uses in place of the plain ones (the daily
+# groundwater cycle suppressed; identical to the plain column for stage gages).
+SMOOTHED_COLUMNS <- c(depth         = "depth_smooth",
+                      gwe_ft_navd88 = "gwe_ft_navd88_smooth",
+                      gw_depth_ft   = "gw_depth_ft_smooth")
+
+cleaned_metadata <- function() {
+  list(deployment_start = DEPLOYMENT_START,
+       display_start    = DISPLAY_START,
+       smoothed_columns = SMOOTHED_COLUMNS)
+}
+
+# One dataset holding both variants: the original columns plus the smoothed ones
+# (`SMOOTHED_COLUMNS`), with the deployment cutoff applied.
+build_cleaned <- function(ts_data, ll_data) {
+  ts_data |>
+    filter(timestamp >= DEPLOYMENT_START) |>
+    build_df_pivot(ll_data, smooth = TRUE)
+}

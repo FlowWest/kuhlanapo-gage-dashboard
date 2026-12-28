@@ -41,8 +41,18 @@ test_that("build_df_pivot(smooth = FALSE) matches the golden master", {
   expect_equal(build_df_pivot(ts, ll, smooth = FALSE), golden$plain)
 })
 
-test_that("build_df_pivot(smooth = TRUE) matches the golden master", {
-  expect_equal(build_df_pivot(ts, ll, smooth = TRUE), golden$smooth)
+# smooth = TRUE keeps the original columns and adds the smoothed ones next to them
+test_that("build_df_pivot(smooth = TRUE) has the original columns and the smoothed ones", {
+  out <- build_df_pivot(ts, ll, smooth = TRUE)
+  expect_equal(out[names(golden$plain)], golden$plain)
+  expect_equal(setdiff(names(out), names(golden$plain)), unname(SMOOTHED_COLUMNS))
+  for (col in names(SMOOTHED_COLUMNS)) {
+    expect_equal(out[[SMOOTHED_COLUMNS[[col]]]], golden$smooth[[col]], info = col)
+  }
+})
+
+test_that("use_smoothed() turns that into the smooth = TRUE golden master", {
+  expect_equal(use_smoothed(build_df_pivot(ts, ll, smooth = TRUE)), golden$smooth)
 })
 
 test_that("smoothing changes only piezometer depth", {
