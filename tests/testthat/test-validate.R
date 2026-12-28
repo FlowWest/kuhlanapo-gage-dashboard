@@ -14,9 +14,11 @@ ll  <- fx("lake_level_slice.rds")
 cleaned <- build_cleaned(prep_hydrovu(raw), ll)
 now <- as.POSIXct("2026-07-26 08:00", tz = "America/Los_Angeles")   # just after the fixture window
 
+# the expression must signal a pipeline_validation_error whose message matches
 fails <- function(expr, pattern) {
-  expect_error(expr, class = "pipeline_validation_error")
-  expect_error(expr, pattern)
+  err <- tryCatch({ expr; NULL }, error = identity)
+  expect_s3_class(err, "pipeline_validation_error")
+  expect_match(conditionMessage(err), pattern)
 }
 
 # ---- the cleaned dataset ---------------------------------------------------
@@ -62,7 +64,8 @@ test_that("a sharp drop in row count compared with the last published data fails
 })
 
 test_that("a small drop within the tolerance passes", {
-  slightly <- cleaned |> slice_head(n = round(nrow(cleaned) * 0.99))
+  # about 1% of interior rows removed; every site keeps its last reading
+  slightly <- cleaned |> group_by(code) |> slice(-seq(2, n() - 1, by = 100)) |> ungroup()
   expect_no_error(validate_cleaned(slightly, previous = cleaned, now = now, max_row_drop = 0.05))
 })
 
