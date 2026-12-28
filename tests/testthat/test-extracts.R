@@ -53,8 +53,20 @@ test_that("groundwater is the whole record at the piezometers' own 15-minute ste
   t <- epoch(read_json("groundwater.json")$t)
   pz <- cleaned |> filter(category == "Piezometer", timestamp >= cleaned_metadata()$display_start)
   expect_true(all(diff(as.numeric(t)) == 900))
-  expect_equal(min(t), min(pz$timestamp))
-  expect_equal(max(t), max(pz$timestamp))
+  expect_equal(min(t), round_date(min(pz$timestamp), "15 minutes"))
+  expect_equal(max(t), round_date(max(pz$timestamp), "15 minutes"))
+})
+
+test_that("a piezometer logging off the 15-minute grid is snapped to the nearest step, on the shared time axis", {
+  # some loggers run on a :05/:20/:35/:50 phase; shift one piezometer by 5 minutes
+  off <- cleaned |> mutate(timestamp = if_else(code == "PZ-B2", timestamp + minutes(5), timestamp))
+  d <- withr::local_tempdir()
+  write_extracts(off, d, generated_at = generated)
+  g <- jsonlite::fromJSON(file.path(d, "groundwater.json"))
+  expect_true(all(diff(g$t) == 900))
+  expect_true(all(g$t %% 900 == 0))
+  b2 <- cleaned |> filter(code == "PZ-B2", !is.na(gwe_ft_navd88_smooth)) |> slice(100)
+  expect_equal(g$series[["PZ-B2"]][match(as.numeric(b2$timestamp), g$t)], round(b2$gwe_ft_navd88_smooth, 2))
 })
 
 test_that("the streamgage extract is the whole record at the gages' own 15-minute step, to the latest gage reading", {
@@ -76,9 +88,10 @@ test_that("streamgage values are the cleaned 15-minute readings themselves, roun
 })
 
 test_that("groundwater uses the smoothed elevation, plus the lake level", {
-  p <- cleaned |> filter(code == "PZ-B2", !is.na(gwe_ft_navd88_smooth)) |> slice(100)
+  p <- cleaned |> filter(code == "PZ-B2", !is.na(gwe_ft_navd88_smooth)) |>
+    mutate(bin = round_date(timestamp, "15 minutes")) |> add_count(bin) |> filter(n == 1) |> slice(100)
   g <- read_json("groundwater.json")
-  expect_equal(g$series[["PZ-B2"]][match(as.numeric(p$timestamp), g$t)], round(p$gwe_ft_navd88_smooth, 2))
+  expect_equal(g$series[["PZ-B2"]][match(as.numeric(p$bin), g$t)], round(p$gwe_ft_navd88_smooth, 2))
   expect_true(any(!is.na(g$series$lake_level)))
 })
 

@@ -4,8 +4,9 @@
 #
 #   streamgages.json          depth (ft) per gage at the gages' own 15-minute step,
 #                             whole record from the display start
-#   groundwater_hourly.json   smoothed groundwater elevation (ft NAVD88) per
-#                             piezometer, plus Clear Lake level, hourly means
+#   groundwater.json          smoothed groundwater elevation (ft NAVD88) per
+#                             piezometer, plus Clear Lake level, at the
+#                             piezometers' own 15-minute step, same span rule
 #   meta.json                 labels, colours, units, datum, data-through dates,
 #                             window bounds, optional coordinates
 #
@@ -68,10 +69,9 @@ bin_series <- function(df, value, codes, step_s, from, to) {
   list(t = grid, series = out)
 }
 
-# Pacific offsets are whole hours, so floor(epoch/3600) lines up with Pacific hours;
-# the same holds for 15 minutes. The cleaned gage readings are already on the
-# 15-minute step (clean.R rounds timestamps to it), so binning at 900 s keeps each
-# reading as it is.
+# Pacific offsets are whole hours, so floor(epoch/900) lines up with Pacific 15-minute
+# steps. The cleaned readings are already on the 15-minute step (clean.R rounds
+# timestamps to it), so binning at 900 s keeps each reading as it is.
 
 extract_tables <- function(cleaned, display_start = cleaned_metadata()$display_start) {
   d <- cleaned |>
@@ -84,17 +84,16 @@ extract_tables <- function(cleaned, display_start = cleaned_metadata()$display_s
   piezo_codes <- sort(as.character(sites$code[sites$category == "Piezometer"]))
 
   g_end <- max(gages$timestamp); p_end <- max(pzs$timestamp)
-  hour <- function(x) floor(as.numeric(x) / 3600) * 3600
   q15  <- function(x) floor(as.numeric(x) / 900) * 900
 
   streamgages <- bin_series(gages, "depth", gage_codes, 900, q15(min(gages$timestamp)), q15(g_end))
 
-  gw <- bin_series(pzs, "gwe_ft_navd88_smooth", piezo_codes, 3600, hour(min(pzs$timestamp)), hour(p_end))
+  gw <- bin_series(pzs, "gwe_ft_navd88_smooth", piezo_codes, 900, q15(min(pzs$timestamp)), q15(p_end))
   lake <- d |> mutate(code = "lake_level") |>
     (\(x) bin_series(x, "lake_level", "lake_level", 3600, gw$t[1], gw$t[length(gw$t)]))()
   gw$series$lake_level <- lake$series$lake_level
 
-  list(streamgages = streamgages, groundwater_hourly = gw,
+  list(streamgages = streamgages, groundwater = gw,
        ends = list(streamgages = g_end, groundwater = p_end),
        flowing = any(gages$depth[gages$timestamp > g_end - days(30)] > 0, na.rm = TRUE))
 }
@@ -173,9 +172,9 @@ write_extracts <- function(cleaned, out_dir, generated_at = Sys.time(), coords =
   tb <- extract_tables(cleaned)
   as_json <- function(x) list(t = I(x$t), series = lapply(x$series, I))
 
-  files <- file.path(out_dir, c("streamgages.json", "groundwater_hourly.json", "meta.json"))
+  files <- file.path(out_dir, c("streamgages.json", "groundwater.json", "meta.json"))
   write_json_file(as_json(tb$streamgages),        files[1])
-  write_json_file(as_json(tb$groundwater_hourly), files[2])
+  write_json_file(as_json(tb$groundwater), files[2])
   meta <- extract_metadata(tb, generated_at, coords)
   write_json_file(meta, files[3])
 
