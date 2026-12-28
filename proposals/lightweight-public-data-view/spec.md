@@ -48,7 +48,7 @@ A static web page, rebuilt daily and embedded on the Lake County Land Trust's Wi
 31. Fetch errors for individual locations are logged, not silently dropped.
 32. Publishing data adds nothing to the git repository's history.
 33. rhydrovu changes are backwards compatible, or are evaluated against butte-creek-gage-dashboard and whychusModel before merging.
-34. Before anything is published, the fetched and cleaned data are validated: required columns and types, timestamps within the deployment period, and no sharp drop in row count or latest-reading date compared with the last published data. A failed check counts as a failed run (R29).
+34. Before anything is published, the fetched and cleaned data are validated: required columns and types, timestamps within the deployment period, no duplicate readings, and nothing lost compared with the last published data: every published (site, time) reading is still present, no value that was present has turned into NA beyond a small tolerance, and no latest-reading date is older. A failed check counts as a failed run (R29).
 35. Validated raw and cleaned files are kept as backups in three layers, and a documented manual step restores from any of them (concern 8): `data-previous` (the last validated set), weekly dated snapshots (the last 8 kept, older ones pruned, touching only tags with the `data-snapshot-` prefix), and a monthly archive in a separate `data-archive` release that is never pruned.
 36. Workflow actions are pinned by commit SHA, each job has the minimum permissions it needs, and Dependabot proposes updates to the pinned actions.
 37. Secret scanning (gitleaks) runs as a pre-commit hook and in CI.

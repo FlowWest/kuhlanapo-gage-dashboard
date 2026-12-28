@@ -68,10 +68,10 @@ test_that("losing half the readings fails, naming where they were", {
 })
 
 test_that("a single missing reading in the middle of the record fails, with its site and time", {
-  victim <- cleaned |> filter(code == "PZ-A1") |> slice(500)
+  victim <- cleaned |> filter(code == "PZ-B4") |> slice(500)
   one_less <- anti_join(cleaned, victim[c("code", "timestamp")], by = c("code", "timestamp"))
   expect_equal(nrow(one_less), nrow(cleaned) - 1L)
-  fails(validate_cleaned(one_less, previous = cleaned, now = now), "PZ-A1")
+  fails(validate_cleaned(one_less, previous = cleaned, now = now), "PZ-B4")
   fails(validate_cleaned(one_less, previous = cleaned, now = now),
         format(victim$timestamp, "%Y-%m-%d", tz = "America/Los_Angeles"))
 })
@@ -84,10 +84,10 @@ test_that("a shift in timestamps fails even though the row count is unchanged", 
 
 test_that("lost history fails even when new rows keep the count up", {
   previous <- cleaned |> filter(timestamp < max(timestamp) - days(3))
-  victim <- previous |> filter(code == "PZ-A1") |> slice(300)
+  victim <- previous |> filter(code == "PZ-B4") |> slice(300)
   replaced <- cleaned |> anti_join(victim[c("code", "timestamp")], by = c("code", "timestamp"))
   expect_gt(nrow(replaced), nrow(previous))
-  fails(validate_cleaned(replaced, previous = previous, now = now), "PZ-A1")
+  fails(validate_cleaned(replaced, previous = previous, now = now), "PZ-B4")
 })
 
 test_that("a tolerance for lost readings can be set, and is zero by default", {
