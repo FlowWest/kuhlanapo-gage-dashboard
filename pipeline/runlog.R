@@ -7,18 +7,24 @@ LOG_TZ <- "America/Los_Angeles"
 # One line, no newlines. `summary` is the list from read_run_summary() (empty for
 # a run that failed before the build step); missing values show as "-".
 # `snapshot` is the weekly snapshot date written by this run, or NA for none.
-format_run_line <- function(time, run_id, status, summary = list(), snapshot = NA) {
+# `notes` are the run's problems that did not fail it (a location that could not
+# be fetched, ...); they are added at the end only when there are some.
+format_run_line <- function(time, run_id, status, summary = list(), snapshot = NA, notes = character()) {
   if (!status %in% c("OK", "FAIL")) stop("status must be OK or FAIL", call. = FALSE)
   one_line <- function(x) gsub("[\r\n]+", " ", as.character(x))
   val <- function(x) if (is.null(x) || length(x) == 0L || is.na(x)) "-" else one_line(x)
   t_pt <- format(lubridate::with_tz(time, LOG_TZ), "%Y-%m-%d %H:%M %Z")
-  paste0(
+  line <- paste0(
     t_pt, " | run ", one_line(run_id), " | ", status,
     " | hydrovu ", val(summary$latest_hydrovu),
     " | usgs ", val(summary$latest_usgs),
+    " | nldas ", val(summary$latest_nldas),
     " | rows raw ", val(summary$rows_raw), ", usgs ", val(summary$rows_lake_level),
-    ", cleaned ", val(summary$rows_cleaned),
+    ", precip ", val(summary$rows_precip), ", cleaned ", val(summary$rows_cleaned),
     " | snapshot ", if (length(snapshot) != 1L || is.na(snapshot)) "none" else one_line(snapshot))
+  notes <- notes[nzchar(notes)]
+  if (length(notes)) line <- paste0(line, " | notes ", paste(one_line(notes), collapse = "; "))
+  line
 }
 
 write_run_summary <- function(summary, path) {

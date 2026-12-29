@@ -1,10 +1,15 @@
 name: Update data
 
-# The scheduled run of the lightweight data view: fetch HydroVu and USGS, check and
-# clean the data, and publish it as GitHub release assets. Three runs a day, ten
-# minutes after the vulinks upload to HydroVu at 00:00, 08:00 and 16:00 Pacific time.
-# (The page deploy is added by T19.) The old workflows keep feeding the `data` branch
+# The scheduled run of the lightweight data view: fetch HydroVu, USGS lake level and NLDAS
+# rainfall, check and clean the data, and publish it as GitHub release assets. Three runs
+# a day, ten minutes after the vulinks upload to HydroVu at 00:00, 08:00 and 16:00 Pacific
+# time. (The page deploy is added by T19.) The old workflows keep feeding the `data` branch
 # for the deployed app until the transition; this one never writes to it.
+#
+# New data being unavailable never fails a run: a source that cannot be reached keeps its
+# stored data, the problem is noted, and the other sources still publish. The run goes red
+# only for a real error (missing credentials, a failed check, a failed publish) or when
+# a source has fallen too far behind (scripts/check_freshness.R).
 #
 # Actions are pinned by commit SHA (the tag is in the comment); Dependabot proposes
 # updates (.github/dependabot.yml). Notes in docs/data-pipeline.md.
@@ -59,9 +64,64 @@ jobs:
             echo "It is hour $PT_HOUR in Pacific time; this is the other half of the PST/PDT pair. Skipping."
           fi
 
-  update:
+  # NLDAS needs the Earthdata secrets, which live in the `earthdata` environment, and a
+  # job can use only one environment. So it is a job of its own that hands the file it
+  # fetched to the `update` job, which stays the only one that publishes.
+  precip:
     needs: gate
     if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: earthdata        # holds EARTHDATA_USER and EARTHDATA_PASSWORD
+    env:
+      PREFIX: ${{ inputs.release_prefix || 'data' }}
+      PUBLISH_DIR: publish
+      RUN_DIR: run
+    steps:
+      - name: Check the release prefix
+        run: |
+          [[ "$PREFIX" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "release_prefix may only contain letters, digits, - and _"; exit 1; }
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2
+
+      - name: Install system libraries
+        run: sudo apt-get install -y libcurl4-openssl-dev
+
+      - uses: r-lib/actions/setup-r-dependencies@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2
+        with:
+          packages: |
+            any::tidyverse
+            any::here
+            any::logger
+            any::httr
+            any::httr2
+            any::furrr
+            any::future
+
+      - name: Fetch NLDAS rainfall
+        env:
+          EARTHDATA_USER: ${{ secrets.EARTHDATA_USER }}
+          EARTHDATA_PASSWORD: ${{ secrets.EARTHDATA_PASSWORD }}
+          DATA_BASE_URL: https://github.com/${{ github.repository }}/releases/download/${{ env.PREFIX }}-latest
+        run: Rscript scripts/fetch_data_earthdata.R
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: precip
+          path: |
+            publish/precip_ts.rds
+            run/notes.txt
+          if-no-files-found: ignore
+          retention-days: 1
+
+  update:
+    needs: [gate, precip]
+    # Runs whether or not the precip job did: NLDAS being down must not hold back the rest.
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: hydrovu          # holds HYDROVU_CLIENT_ID and HYDROVU_CLIENT_SECRET
@@ -100,8 +160,9 @@ jobs:
             any::jsonlite
             github::FlowWest/rhydrovu@lightweight-public-data-view
 
-      # Each step below fails the run on any error, and a failed step skips the ones
-      # after it, so nothing is published unless fetch, build and its checks all pass.
+      # A fetch that cannot get new data keeps the stored data, notes the problem and
+      # carries on (exit 0). A step that does fail is a real error, and then the steps
+      # after it are skipped, so nothing is published.
       - name: Fetch HydroVu
         env:
           HYDROVU_CLIENT_ID: ${{ secrets.HYDROVU_CLIENT_ID }}
@@ -114,6 +175,27 @@ jobs:
           API_USGS_PAT: ${{ secrets.API_USGS_PAT }}
           DATA_BASE_URL: https://github.com/${{ github.repository }}/releases/download/${{ env.PREFIX }}-latest
         run: Rscript scripts/fetch_data_usgs.R
+
+      - name: Get the NLDAS file from the precip job
+        id: precip_file
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: precip
+          path: precip_artifact
+
+      - name: Add the NLDAS file, or note that there is none
+        env:
+          PRECIP_RESULT: ${{ needs.precip.result }}
+        run: |
+          mkdir -p "$PUBLISH_DIR" "$RUN_DIR"
+          if [ -f precip_artifact/publish/precip_ts.rds ]; then
+            cp precip_artifact/publish/precip_ts.rds "$PUBLISH_DIR/"
+          else
+            echo "No NLDAS file from the precip job (result: $PRECIP_RESULT); the published precipitation stays as it is."
+            echo "nldas: no new file from the precip job (result: $PRECIP_RESULT)" >> "$RUN_DIR/notes.txt"
+          fi
+          if [ -f precip_artifact/run/notes.txt ]; then cat precip_artifact/run/notes.txt >> "$RUN_DIR/notes.txt"; fi
 
       - name: Check and clean
         env:
@@ -129,13 +211,20 @@ jobs:
         shell: bash          # explicit, so the pipe below runs with pipefail
         run: bash scripts/publish_data.sh publish --dir "$PUBLISH_DIR" | tee publish_result.txt
 
+      # After publishing, so whatever was good is already live. Fails the run only if a
+      # source has fallen behind its limit; that is what sends GitHub's failure email.
+      - name: Check that every source is fresh enough
+        id: fresh
+        continue-on-error: true
+        run: Rscript scripts/check_freshness.R
+
       # Run history (R42), on success and on failure, for the real data only.
       - name: Append the run to the log
         if: always() && env.PREFIX == 'data'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_STATUS: ${{ job.status == 'success' && 'OK' || 'FAIL' }}
+          RUN_STATUS: ${{ job.status == 'success' && steps.fresh.outcome != 'failure' && 'OK' || 'FAIL' }}
           RUN_ID: ${{ github.run_id }}
           PUBLISH_LOG: publish_result.txt
         run: |
@@ -146,3 +235,9 @@ jobs:
             LINE="$(TZ=America/Los_Angeles date '+%Y-%m-%d %H:%M %Z') | run $RUN_ID | $RUN_STATUS | (no details: R was not available)"
           fi
           bash scripts/append_log.sh "$LINE"
+
+      - name: Fail the run if a source is stale
+        if: steps.fresh.outcome == 'failure'
+        run: |
+          echo "A source has fallen behind its freshness limit (see the check above). The good data was published; failing the run so it gets noticed."
+          exit 1

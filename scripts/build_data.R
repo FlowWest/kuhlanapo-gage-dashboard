@@ -29,6 +29,7 @@ source(here::here("pipeline/clean.R"))
 source(here::here("pipeline/validate.R"))
 source(here::here("pipeline/fetch.R"))
 source(here::here("pipeline/runlog.R"))
+source(here::here("pipeline/nldas.R"))
 
 PUBLISH_DIR   <- Sys.getenv("PUBLISH_DIR", "publish")
 RUN_DIR       <- Sys.getenv("RUN_DIR", "run")
@@ -41,6 +42,7 @@ NOW           <- if (nzchar(Sys.getenv("BUILD_NOW"))) as.POSIXct(Sys.getenv("BUI
 
 RAW_FILE     <- "gage_data.rds"
 LAKE_FILE    <- paste0("usgs_lake_level_", USGS_SITE_ID, ".rds")
+PRECIP_FILE  <- "precip_ts.rds"
 CLEANED_FILE <- "gage_cleaned.rds"
 SUMMARY_PATH <- file.path(RUN_DIR, "run_summary.json")
 
@@ -79,14 +81,29 @@ build <- function() {
   }
   raw <- readRDS(file.path(PUBLISH_DIR, RAW_FILE))
   ll  <- readRDS(file.path(PUBLISH_DIR, LAKE_FILE))
-  summary <- list(latest_hydrovu = fmt_pt(raw$timestamp), latest_usgs = fmt_pt(ll$timestamp),
+  # The newest gage reading: the piezometers are pulled by hand, so their dates say
+  # nothing about whether the pipeline is keeping up.
+  gage_times <- if ("category" %in% names(raw)) raw$timestamp[raw$category != "Piezometer"] else raw$timestamp
+  summary <- list(latest_hydrovu = fmt_pt(gage_times), latest_usgs = fmt_pt(ll$timestamp),
                   rows_raw = nrow(raw), rows_lake_level = nrow(ll))
+  precip_path <- file.path(PUBLISH_DIR, PRECIP_FILE)
+  precip <- if (file.exists(precip_path)) readRDS(precip_path) else NULL
+  if (!is.null(precip)) {
+    summary$latest_nldas <- fmt_pt(precip$timestamp_utc)
+    summary$rows_precip  <- nrow(precip)
+  }
   write_run_summary(summary, SUMMARY_PATH)   # kept even if a check below fails
   if (nrow(ll) == 0L) stop("The lake level file has no rows", call. = FALSE)
 
   logger::log_info("Checking the fetched data (", format(nrow(raw), big.mark = ","), " HydroVu rows, ",
                    format(nrow(ll), big.mark = ","), " lake level rows)")
   validate_raw(raw, previous = read_previous(RAW_FILE), now = NOW)
+  if (is.null(precip)) {
+    logger::log_warn("No ", PRECIP_FILE, " in ", PUBLISH_DIR, "; the published precipitation is left as it is")
+  } else {
+    logger::log_info("Checking the precipitation data (", format(nrow(precip), big.mark = ","), " rows)")
+    validate_precip(precip, previous = read_previous(PRECIP_FILE), now = NOW)
+  }
 
   logger::log_info("Cleaning")
   cleaned <- build_cleaned(prep_hydrovu(raw), ll)

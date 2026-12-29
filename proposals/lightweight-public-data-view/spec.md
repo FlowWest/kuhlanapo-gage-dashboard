@@ -43,8 +43,8 @@ A static web page, rebuilt three times a day and embedded on the Lake County Lan
 26. For the same raw data, the cleaned dataset matches what the current Shiny app builds at startup, except for the rows dropped by R25.
 27. The Shiny app reads the published cleaned dataset (including the smoothed series for `?smooth`) instead of cleaning at startup, and its UI and URL parameters behave as today, except that its date range starts at the shared display start (R25).
 28. The report figures (`report_figures.Rmd`) are unchanged by the restructuring.
-29. A failed fetch or build leaves the previously published data and page live.
-30. A failed run is reported through GitHub's standard failed-workflow notifications (to the person who last edited the workflow's schedule, and to repository watchers). No custom notifier is built.
+29. A failed build or check leaves the previously published data and page live. A source whose new data is unavailable (a location that cannot be fetched, an API that is down, NLDAS not yet posted) does not fail the run or hold back the others: it keeps its stored data, the problem is logged and noted in the run log, and whatever new data the other sources have is published. Data that is wrong, as opposed to unavailable, still fails the run (R34).
+30. A failed run is reported through GitHub's standard failed-workflow notifications (to the person who last edited the workflow's schedule, and to repository watchers). No custom notifier is built. Because unavailable data does not fail a run (R29), the run also fails once a source has fallen too far behind: its newest reading is older than 24 hours for HydroVu (gages) and USGS, or 10 days for NLDAS, which posts about five days late. The limits are in one place in the code, so a persistent outage or an expired credential is not silent.
 31. Fetch errors for individual locations are logged, not silently dropped.
 32. Publishing data adds nothing to the git repository's history.
 33. rhydrovu changes are backwards compatible, or are evaluated against butte-creek-gage-dashboard and whychusModel before merging.
@@ -56,20 +56,19 @@ A static web page, rebuilt three times a day and embedded on the Lake County Lan
 39. The page serves its libraries from its own site (no CDN), and sets a Content Security Policy through a meta tag if GitHub Pages' lack of response headers allows it effectively.
 40. Changes reach `main` through pull requests, and a pull request check runs the tests: the cleaned-dataset match (R26), the extract writer, and the moved rhydrovu functions.
 41. The functions moved into rhydrovu have roxygen documentation with units, signal errors with `cli::cli_abort()`, validate their inputs, have matching testthat files, and are recorded in NEWS.md.
-42. Each run appends one line (time in PT, run ID, OK or FAIL, latest reading date per source, row counts, snapshot written if any) to `log.txt` on an orphan `logs` branch, and commits it. This keeps a run history beyond the 90-day Actions log retention. It is not a guard against GitHub disabling the schedule (see Out of scope).
+42. Each run appends one line (time in PT, run ID, OK or FAIL, latest reading date per source, row counts, snapshot written if any, and any notes about data that was unavailable) to `log.txt` on an orphan `logs` branch, and commits it. This keeps a run history beyond the 90-day Actions log retention. It is not a guard against GitHub disabling the schedule (see Out of scope).
 
 ## Design
 
 ### Overview
 ```
-HydroVu API ─┐                     ┌─> cleaned dataset (release asset) ─> Shiny app (reads, no cleaning)
+HydroVu API ─┐                     ┌─> cleaned dataset + raw files (release assets) ─> Shiny app (reads, no cleaning)
 USGS API ────┼─> cron workflow  ───┤
-             │   fetch → clean     └─> public extracts (JSON) ─> static page (GitHub Pages) ─> Wix iframe
-(NLDAS: separate workflow, publishes its own release asset)
+NLDAS ───────┘   fetch → clean     └─> public extracts (JSON) ─> static page (GitHub Pages) ─> Wix iframe
 ```
 
 ### Pipeline
-- **One workflow, one writer.** A single workflow replaces the HydroVu and USGS workflows. It runs fetch, build, and deploy in order and publishes once, which removes today's three-writer race, the rebase-retry loops, and the duplicated PT-hour gating. Manual runs go through the same workflow and concurrency group (R23). The NLDAS workflow stays separate, because the page doesn't use precipitation; only its publish target changes.
+- **One workflow, one writer.** A single workflow replaces the HydroVu, USGS and NLDAS workflows. It runs the three fetches, build, and deploy in order and publishes once, which removes today's three-writer race, the rebase-retry loops, and the duplicated PT-hour gating. The page doesn't use precipitation, but the Shiny app does, and the pipeline serves both, so NLDAS is part of it. NLDAS runs as its own job (its secrets live in a separate environment) that hands its file to the one job that publishes. Manual runs go through the same workflow and concurrency group (R23). The fetches degrade instead of failing (R29, R30).
 - **Storage: GitHub release assets instead of the `data` branch.** The raw files (HydroVu, lake level, precipitation) and the cleaned dataset are kept as overwritten assets of one release (for example `data-latest`). Shiny, the build step, and local work read stable `releases/download/...` URLs.
   - *Why:* in 11 months the `data` branch has collected 1,141 commits and about 1.9 GB, because compressed RDS files don't delta-compress, so every daily commit adds a near-full copy (about 11 MB today). Every default clone downloads all of it. Release assets are free, public, add no history (R32), and need no new credentials.
   - *Losing history is acceptable, with a safety net:* HydroVu and USGS remain the sources of truth, and the raw files can be rebuilt with a full fetch. A bad but successful run is the larger risk, which R34 and R35 address (concern 8).
@@ -176,7 +175,7 @@ The old and new pipelines run in parallel until the Shiny app has switched to re
 - Variables the plots don't use: temperature, precipitation, depth to groundwater, water surface elevation.
 - For now: the groundwater contour map and the transect cross-section figures.
 - Changes to the Shiny app's front end.
-- Changes to the NLDAS pipeline beyond where it publishes.
+- Changes to the NLDAS data itself (sites, variable, grid): only where it is fetched and published changes. CNRFC rainfall via Mesonet as an alternative source is a possible later addition (see plan.md).
 - A custom domain and analytics.
 - Taking down the existing map app (a decision, concern 5, not part of this work).
 - Preventing GitHub from automatically disabling the scheduled workflow after 60 days without repository activity. This is a known issue, not addressed here: GitHub's docs don't say whether commits made with the workflow's own token count as activity, and no keep-alive was adopted. If it happens, a commit that changes the workflow's `cron` line reactivates it. Noted in the plan's Risks.

@@ -8,7 +8,9 @@
 # branch (the older scripts/fetch_usgs_lake_level.R feeds that branch for the
 # deployed app and is left alone until the transition).
 #
-# Exit status: non-zero if the request fails or there is no stored file to extend.
+# A failed request or an empty answer is logged and noted for the run log and leaves the
+# stored file as it was; it does not fail the run (scripts/check_freshness.R does that
+# if USGS stays away too long). Exit status 1 only without a stored file to extend.
 #
 # Environment: PUBLISH_DIR, DATA_BASE_URL and FETCH_FRESH as in
 # fetch_data_hydrovu.R; API_USGS_PAT is optional and raises the rate limit
@@ -44,13 +46,20 @@ main <- function() {
 
   win <- usgs_window(existing)
   logger::log_info("Fetching USGS lake level from ", format(win$start), " to ", format(win$end))
-  raw <- usgs_fetch_continuous(win$start, win$end)
+  raw <- tryCatch(usgs_fetch_continuous(win$start, win$end), error = function(e) {
+    # Usually a USGS outage. The stored file is published unchanged; the freshness
+    # check fails the run if this goes on for too long.
+    if (is.null(existing)) stop("USGS request failed and there is no stored file: ", conditionMessage(e), call. = FALSE)
+    logger::log_error("USGS request failed: ", conditionMessage(e), "; keeping the stored file")
+    add_run_note(paste0("usgs: request failed (", conditionMessage(e), ")"))
+    NULL
+  })
+  if (is.null(raw)) return(0L)
 
   if (nrow(raw) == 0) {
-    # Usually a USGS outage. The stored file is published unchanged; the
-    # validation step checks how stale it is.
     if (is.null(existing)) stop("USGS returned no data and there is no stored file")
     logger::log_warn("No new data returned from USGS; the stored file is unchanged")
+    add_run_note("usgs: no new data returned")
     return(0L)
   }
 

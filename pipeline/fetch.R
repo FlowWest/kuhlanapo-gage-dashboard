@@ -91,7 +91,46 @@ log_fetch_summary <- function(failures, n_locations) {
   invisible(failures)
 }
 
-fetch_exit_status <- function(failures) as.integer(nrow(failures) > 0L)
+# ---- degrading instead of failing ---------------------------------------------
+
+# Fetches never fail a run just because new data is unavailable. A failed location,
+# an API that is down or a granule that is not out yet leaves the stored data as it
+# was; the problem goes in the log, in RUN_DIR/notes.txt (for the run log and the
+# workflow's warnings) and, if it goes on, in the freshness check
+# (pipeline/freshness.R), which is what turns the run red. A script still exits 1
+# when it cannot produce a valid output at all: no credentials, no stored file.
+
+RUN_NOTES_FILE <- "notes.txt"
+
+# One line for the run's notes, or NULL when nothing failed.
+fetch_note <- function(source, failures, n_locations) {
+  if (nrow(failures) == 0L) return(NULL)
+  paste0(source, ": ", nrow(failures), " of ", n_locations, " locations failed (",
+         paste(failures$location, collapse = ", "), ")")
+}
+
+add_run_note <- function(text, run_dir = Sys.getenv("RUN_DIR", "run")) {
+  dir.create(run_dir, recursive = TRUE, showWarnings = FALSE)
+  cat(gsub("[\r\n]+", " ", text), "\n", sep = "", file = file.path(run_dir, RUN_NOTES_FILE), append = TRUE)
+  invisible(text)
+}
+
+read_run_notes <- function(run_dir = Sys.getenv("RUN_DIR", "run")) {
+  f <- file.path(run_dir, RUN_NOTES_FILE)
+  if (!file.exists(f)) return(character())
+  x <- readLines(f, warn = FALSE)
+  x[nzchar(x)]
+}
+
+# Evaluate `expr` (the part of a fetch that talks to the source). An error is
+# logged and noted and the script carries on with the stored data, exiting 0.
+tolerate_fetch_error <- function(source, expr, run_dir = Sys.getenv("RUN_DIR", "run")) {
+  tryCatch(expr, error = function(e) {
+    logger::log_error(source, " fetch failed: ", conditionMessage(e), "; keeping the stored data")
+    add_run_note(paste0(source, ": fetch failed (", conditionMessage(e), ")"), run_dir)
+    0L
+  })
+}
 
 # ---- downloads of the release assets ----------------------------------------
 

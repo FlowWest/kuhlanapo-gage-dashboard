@@ -141,8 +141,11 @@ BUILD <- normalizePath(test_path("../../scripts/build_data.R"), winslash = "/", 
 RSCRIPT <- file.path(R.home("bin"), "Rscript")
 
 run_build <- function(publish, run, previous = NULL, env = character()) {
+  # With no previous directory given, use an empty one: nothing published yet, and no
+  # network (the real default would try the data-latest release and wait out the retries).
+  if (is.null(previous)) previous <- withr::local_tempdir()
   e <- c(PUBLISH_DIR = publish, RUN_DIR = run, BUILD_NOW = "2026-08-01 12:00:00",
-         if (!is.null(previous)) c(PREVIOUS_DIR = previous), env)
+         PREVIOUS_DIR = previous, env)
   out <- withr::with_envvar(as.list(e), suppressWarnings(
     system2(RSCRIPT, c("--no-environ", shQuote(BUILD), "2>&1"), stdout = TRUE, stderr = TRUE)))
   list(status = if (is.null(attr(out, "status"))) 0L else attr(out, "status"), out = as.character(out))
