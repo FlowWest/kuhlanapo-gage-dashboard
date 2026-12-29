@@ -348,10 +348,6 @@ rain |>
 gage_labels <- c("MC-03" = "Upstream (MC-03)",
                  "MC-01" = "Western (MC-01)",
                  "MC-02" = "Eastern (MC-02)")
-# one factor for both columns, so the right-hand axis means the same in each
-cnrfc <- storm_rain |> filter(source == "CNRFC QPE")
-cum_scale <- max(cnrfc$cum_in) / max(cnrfc$precip_in)
-
 storm_x <- function() {
   list(geom_blank(data = storms, aes(x = start)),
        geom_blank(data = storms, aes(x = end)),
@@ -363,29 +359,46 @@ storm_x <- function() {
              legend.position = "bottom"))
 }
 
-plt_storm_rain <- ggplot() +
-  # the period straddling the start of a window is cut at the window edge
-  geom_rect(data = cnrfc,
-            aes(xmin = pmax(timestamp - hours(period_h), start), xmax = timestamp,
-                ymin = 0, ymax = precip_in, fill = "6-hour")) +
-  geom_line(data = cnrfc,
-            aes(x = timestamp, y = cum_in / cum_scale, linetype = "Cumulative"),
-            linewidth = 0.7) +
-  geom_text(data = storm_totals |> filter(source == "CNRFC QPE"),
-            aes(x = start + hours(2), y = Inf,
-                label = sprintf(paste("%.1f in since Oct 1 to start of this storm",
-                                      "%.1f in this storm to start of nonzero flow",
-                                      "%.1f in this storm to peak stage", sep = "\n"),
-                                to_storm_start_in, to_first_flow_in, to_peak_in)),
-            hjust = 0, vjust = 1.25, size = 2.4, lineheight = 0.95) +
-  storm_x() +
-  scale_y_continuous(name = "Precipitation (in/6 hr)",
-                     expand = expansion(mult = c(0, 0.45)),
-                     sec.axis = sec_axis(~ . * cum_scale, name = "Since Oct 1 (in)")) +
-  scale_fill_manual(name = NULL, values = c("6-hour" = "grey60")) +
-  scale_linetype_manual(name = NULL, values = c("Cumulative" = "solid")) +
-  guides(fill = guide_legend(order = 1), linetype = guide_legend(order = 2)) +
-  theme(axis.text.x = element_blank(), axis.ticks.x = element_blank())
+# rain since Oct 1 on the right axis; a value that is NA is labelled "pending"
+storm_rain_panel <- function(rain_df, totals, bar_label, y_name) {
+  # one factor for both columns, so the right-hand axis means the same in each
+  cum_scale <- max(c(rain_df$cum_in, max(rain_df$precip_in)), na.rm = TRUE) /
+    max(rain_df$precip_in)
+  inches <- function(x) ifelse(is.na(x), "pending:", sprintf("%.1f in", x))
+  labels <- totals |>
+    mutate(label = paste(
+      paste(inches(to_storm_start_in), "since Oct 1 to start of this storm"),
+      paste(inches(to_first_flow_in), "this storm to start of nonzero flow"),
+      paste(inches(to_peak_in), "this storm to peak stage"), sep = "\n"))
+  # windows the rain record does not reach the end of
+  missing <- rain_df |>
+    summarise(from = max(timestamp), start = first(start), end = first(end),
+              period_h = first(period_h), .by = storm) |>
+    filter(from + hours(period_h) < end)
+
+  ggplot() +
+    geom_rect(data = missing, aes(xmin = pmax(from, start), xmax = end, ymin = 0, ymax = Inf),
+              fill = "grey93") +
+    geom_text(data = missing, aes(x = end - hours(3), y = 0, label = "not yet\navailable"),
+              hjust = 1, vjust = -0.5, size = 2.4, color = "grey35") +
+    # the period straddling the start of a window is cut at the window edge
+    geom_rect(data = rain_df,
+              aes(xmin = pmax(timestamp - hours(period_h), start), xmax = timestamp,
+                  ymin = 0, ymax = precip_in, fill = bar_label)) +
+    geom_line(data = rain_df |> filter(!is.na(cum_in)),
+              aes(x = timestamp, y = cum_in / cum_scale, linetype = "Cumulative"),
+              linewidth = 0.7) +
+    geom_text(data = labels, aes(x = start + hours(2), y = Inf, label = label),
+              hjust = 0, vjust = 1.25, size = 2.4, lineheight = 0.95) +
+    storm_x() +
+    scale_y_continuous(name = y_name,
+                       expand = expansion(mult = c(0, 0.45)),
+                       sec.axis = sec_axis(~ . * cum_scale, name = "Since Oct 1 (in)")) +
+    scale_fill_manual(name = NULL, values = setNames("grey60", bar_label)) +
+    scale_linetype_manual(name = NULL, values = c("Cumulative" = "solid")) +
+    guides(fill = guide_legend(order = 1), linetype = guide_legend(order = 2)) +
+    theme(axis.text.x = element_blank(), axis.ticks.x = element_blank())
+}
 
 plt_storm_depth <- ggplot() +
   geom_line(data = storm_stage, aes(x = timestamp, y = depth, color = code), linewidth = 0.8) +
@@ -399,7 +412,62 @@ plt_storm_depth <- ggplot() +
   theme(strip.text = element_blank(),
         axis.text.x = element_text(angle = 45, hjust = 1))
 
-plt_storm_rain / plt_storm_depth
+storm_rain_panel(storm_rain |> filter(source == "CNRFC QPE"),
+                 storm_totals |> filter(source == "CNRFC QPE"),
+                 bar_label = "6-hour", y_name = "Precipitation (in/6 hr)") /
+  plt_storm_depth
+```
+
+The same comparison with NLDAS hourly rainfall, from the `data` branch. NLDAS
+runs several days behind, so anything it does not cover yet reads "pending". The
+published file starts December 1, 2025; the 2025 since-Oct-1 values also need
+`data-raw/backfill_nldas_fall2025.R` to have been run once.
+
+```{r first_storm_nldas, fig.width=6.5, fig.height=5.5, dpi=300}
+nldas_fall <- here::here("data-raw/precip_qpe/precip_nldas_1h_fall2025.rds")
+nldas <- bind_rows(
+    read_data_branch("precip_ts.rds"),
+    if (file.exists(nldas_fall)) readRDS(nldas_fall)
+  ) |>
+  filter(site == "UMC", !is.na(precip_in)) |>
+  distinct(timestamp, .keep_all = TRUE) |>
+  select(timestamp, precip_in) |>
+  mutate(period_h = 1) |>
+  cross_join(storms) |>
+  filter(timestamp > wy_start, timestamp <= end) |>
+  arrange(storm, timestamp) |>
+  # a cumulative total is only shown if the record reaches back to Oct 1
+  mutate(from_oct1 = min(timestamp) <= wy_start + hours(1),
+         data_to = max(timestamp),
+         cum_in = if_else(from_oct1, cumsum(precip_in), NA),
+         .by = storm)
+
+nldas_starts <- nldas |>
+  filter(precip_in > 0.005, timestamp - hours(1) >= storm_from) |>
+  summarise(storm_start = min(timestamp - hours(1)), .by = storm)
+
+# rain up to time t, or NA if the record does not reach t yet
+rain_at <- function(d, t) {
+  if (is.na(t) || t > d$data_to[1]) NA_real_ else rain_to(d$precip_in, d$timestamp, d$period_h, t)
+}
+
+nldas_totals <- storm_times |>
+  select(storm, first_flow, peak_time) |>
+  left_join(nldas_starts, by = "storm") |>
+  rowwise() |>
+  mutate(
+    before = rain_at(nldas[nldas$storm == storm, ], storm_start),
+    to_storm_start_in = if (any(nldas$from_oct1[nldas$storm == storm])) before else NA_real_,
+    to_first_flow_in = rain_at(nldas[nldas$storm == storm, ], first_flow) - before,
+    to_peak_in = rain_at(nldas[nldas$storm == storm, ], peak_time) - before) |>
+  ungroup() |>
+  left_join(storms |> select(storm, start), by = "storm")
+
+nldas_totals |> select(storm, starts_with("to_")) |> knitr::kable(digits = 1)
+
+storm_rain_panel(nldas |> filter(timestamp > start), nldas_totals,
+                 bar_label = "Hourly", y_name = "NLDAS precipitation (in/hr)") /
+  plt_storm_depth
 ```
 
 Downstream depth against upstream depth for the same two windows. Each path runs
