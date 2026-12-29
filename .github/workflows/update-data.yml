@@ -25,10 +25,6 @@ on:
         description: 'Release tag prefix. "data" is the real data; use a scratch prefix (for example "scratch") to try a run without touching it.'
         type: string
         default: data
-      fresh:
-        description: "Ignore the stored files and start from the sources (HydroVu: only the last 14 days). Only useful for deliberately forcing a failed run: the piezometers have no readings in that window, so the run fails."
-        type: boolean
-        default: false
       first_run:
         description: "Skip the comparison with the previous cleaned file. Only for the run that creates it."
         type: boolean
@@ -111,14 +107,12 @@ jobs:
           HYDROVU_CLIENT_ID: ${{ secrets.HYDROVU_CLIENT_ID }}
           HYDROVU_CLIENT_SECRET: ${{ secrets.HYDROVU_CLIENT_SECRET }}
           DATA_BASE_URL: https://github.com/${{ github.repository }}/releases/download/${{ env.PREFIX }}-latest
-          FETCH_FRESH: ${{ inputs.fresh && 'true' || 'false' }}
         run: Rscript scripts/fetch_data_hydrovu.R
 
       - name: Fetch USGS lake level
         env:
           API_USGS_PAT: ${{ secrets.API_USGS_PAT }}
           DATA_BASE_URL: https://github.com/${{ github.repository }}/releases/download/${{ env.PREFIX }}-latest
-          FETCH_FRESH: ${{ inputs.fresh && 'true' || 'false' }}
         run: Rscript scripts/fetch_data_usgs.R
 
       - name: Check and clean

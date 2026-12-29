@@ -89,12 +89,13 @@ Inputs:
 - `release_prefix`: `data` for the real data. Any other value (letters, digits, `-`, `_`)
   makes the run read and write `<prefix>-latest`, `<prefix>-previous`, ... instead, which
   is how to try a run without touching the real releases. Such a run is not logged.
-- `fresh`: ignore the stored files and start from the sources (HydroVu: the last 14 days).
-  The piezometers have no readings in that window (they are pulled by hand), HydroVu answers
-  404 for them, and the run fails at the fetch step. That makes it a safe way to force a failed
-  run; it cannot be used to rebuild the data.
 - `first_run`: skip the comparison with the previous cleaned file. Only for the one run
   that creates `gage_cleaned.rds`, because `data-latest` does not have it until then.
+
+To force a failed run (to see the failure notification, or to check that a failure leaves the
+data alone), give `release_prefix` a name with no releases, such as `nonexistent`. The fetch
+cannot download its stored file, retries for about 30 seconds, and the run fails before
+anything is built or published.
 
 ### The run log
 
@@ -165,10 +166,10 @@ A cleaned dataset restored from an older run is rebuilt from the raw files on th
 
 ## Re-fetch from the sources
 
-HydroVu and USGS stay the sources of truth, so the raw files can be rebuilt with a full
-fetch if every backup is bad. The fetch scripts start from the sources with `FETCH_FRESH=true`,
-but that fetches only the last 14 days of HydroVu readings. It does not bring back older
-history (including the manually downloaded piezometer pulls), so restore from a backup first.
+HydroVu and USGS stay the sources of truth, but a re-fetch alone does not bring the history
+back: the manually downloaded piezometer pulls are not refetched by the scheduled run, and
+the fetch scripts' `FETCH_FRESH=true` (local use only) starts from just the last 14 days.
+Restore from a backup first (see Restore); the next run catches up from the sources.
 
 ## Seeding `data-latest` (one time)
 
