@@ -240,6 +240,192 @@ print(plt_sw_precip)
   plot_layout(heights = c(1, 2, 2), guides = "collect", axes = "collect_x")
 ```
 
+## First Storm Event Comparison
+
+First creek-rising storm of winter 2025 vs. 2026, in equal 5-day windows.
+
+This section does not use `report_end_date` or the local `data/` copies. Gage
+data comes from the `data` branch. Rainfall in the figure is CNRFC 6-hour
+observed precipitation at Upper Manning Creek, with cumulative lines from Oct 1,
+the start of each water year. It is a gridded estimate, not a measurement at the
+site. NCEP Stage IV hourly values (via the Iowa Environmental Mesonet) are listed
+in the table only: they often disagree with CNRFC for the same 6 hours. A storm
+starts with the first 6-hour period of CNRFC rain in its window (in 2025, the
+first after the dry break early on December 20), and flow and peak stage are
+timed at the upstream gage (MC-03). Rain up to a time inside a 6-hour period is
+prorated. The files in `data-raw/precip_qpe/` come from the draft
+`scripts/fetch_data_precip.R`.
+
+```{r first_storm_data}
+storms <- tibble(
+  storm = c("First storm, 2025", "First storm, 2026"),
+  start = ymd(c("2025-12-19", "2026-12-23"), tz = "America/Los_Angeles")
+) |>
+  mutate(end = start + days(5),
+         wy_start = ymd(c("2025-10-01", "2026-10-01"), tz = "America/Los_Angeles"),
+         # the storm is the first rain from this time on: in 2025, after the dry
+         # break early on December 20
+         storm_from = ymd_hm(c("2025-12-20 06:00", "2026-12-23 00:00"),
+                             tz = "America/Los_Angeles"))
+
+data_url <- "https://raw.githubusercontent.com/FlowWest/kuhlanapo-gage-dashboard/data/data/"
+read_data_branch <- function(file) {
+  path <- tempfile(fileext = ".rds")
+  download.file(paste0(data_url, file), path, mode = "wb", quiet = TRUE)
+  readRDS(path)
+}
+
+storm_stage <- build_df_pivot(
+    prep_hydrovu(read_data_branch("gage_data.rds")),
+    read_data_branch("usgs_lake_level_11450000.rds")
+  ) |>
+  filter(category == "Stage Gage") |>
+  cross_join(storms) |>
+  filter(timestamp >= start, timestamp < end)
+
+# cumulative since Oct 1, computed before cutting to the plotted window
+rain <- bind_rows(
+    readRDS(here::here("data-raw/precip_qpe/precip_cnrfc_6h.rds")),
+    readRDS(here::here("data-raw/precip_qpe/precip_stage4_1h.rds"))
+  ) |>
+  filter(site == "UMC") |>
+  cross_join(storms) |>
+  filter(timestamp > wy_start, timestamp <= end) |>
+  arrange(storm, source, timestamp) |>
+  mutate(cum_in = cumsum(precip_in), .by = c(storm, source))
+
+storm_rain <- rain |> filter(timestamp > start)
+
+# peak stage per gage
+storm_peaks <- storm_stage |>
+  filter(!is.na(depth)) |>
+  slice_max(depth, n = 1, with_ties = FALSE, by = c(storm, code))
+
+# storm start: beginning of the first CNRFC period with rain from storm_from.
+# first flow and peak: at the upstream (MC-03) gage.
+storm_times <- storm_rain |>
+  filter(source == "CNRFC QPE", precip_in > 0.005,
+         timestamp - hours(period_h) >= storm_from) |>
+  summarise(storm_start = min(timestamp - hours(period_h)), .by = storm) |>
+  left_join(storm_stage |>
+              filter(code == "MC-03", depth > 0) |>
+              summarise(first_flow = min(timestamp), .by = storm),
+            by = "storm") |>
+  left_join(storm_peaks |> filter(code == "MC-03") |> select(storm, peak_time = timestamp),
+            by = "storm")
+
+# rain from the start of each period up to time t, prorating the period t is in
+rain_to <- function(precip_in, timestamp, period_h, t) {
+  share <- as.numeric(difftime(t, timestamp - hours(period_h), units = "hours")) / period_h
+  sum(precip_in * pmin(pmax(share, 0), 1))
+}
+
+storm_totals <- rain |>
+  inner_join(storm_times, by = "storm") |>
+  summarise(
+    to_storm_start_in = rain_to(precip_in, timestamp, period_h, first(storm_start)),
+    to_first_flow_in = rain_to(precip_in, timestamp, period_h, first(first_flow)) - to_storm_start_in,
+    to_peak_in = rain_to(precip_in, timestamp, period_h, first(peak_time)) - to_storm_start_in,
+    start = first(start),
+    .by = c(storm, source))
+
+storm_times |> mutate(across(-storm, ~ format(.x, "%b %d %H:%M"))) |> knitr::kable()
+storm_totals |> select(-start) |> knitr::kable(digits = 1)
+
+storm_peaks |>
+  select(storm, code, peak_time = timestamp, peak_depth_ft = depth) |>
+  knitr::kable(digits = 2)
+
+# periods missing from a record lower its totals
+rain |>
+  summarise(periods = n(),
+            expected = as.numeric(difftime(first(end), first(wy_start), units = "hours")) / first(period_h),
+            .by = c(storm, source)) |>
+  knitr::kable(digits = 0)
+```
+
+```{r first_storm_comparison, fig.width=6.5, fig.height=5.5, dpi=300}
+gage_labels <- c("MC-03" = "Upstream (MC-03)",
+                 "MC-01" = "Western (MC-01)",
+                 "MC-02" = "Eastern (MC-02)")
+# one factor for both columns, so the right-hand axis means the same in each
+cnrfc <- storm_rain |> filter(source == "CNRFC QPE")
+cum_scale <- max(cnrfc$cum_in) / max(cnrfc$precip_in)
+
+storm_x <- function() {
+  list(geom_blank(data = storms, aes(x = start)),
+       geom_blank(data = storms, aes(x = end)),
+       facet_grid(cols = vars(storm), scales = "free_x"),
+       scale_x_datetime(name = NULL, date_breaks = "1 day", date_labels = "%b %d",
+                        expand = c(0, 0)),
+       theme(panel.grid.major.y = element_line(color = "grey90"),
+             panel.spacing.x = unit(2.2, "lines"),
+             legend.position = "bottom"))
+}
+
+plt_storm_rain <- ggplot() +
+  # the period straddling the start of a window is cut at the window edge
+  geom_rect(data = cnrfc,
+            aes(xmin = pmax(timestamp - hours(period_h), start), xmax = timestamp,
+                ymin = 0, ymax = precip_in, fill = "6-hour")) +
+  geom_line(data = cnrfc,
+            aes(x = timestamp, y = cum_in / cum_scale, linetype = "Cumulative"),
+            linewidth = 0.7) +
+  geom_text(data = storm_totals |> filter(source == "CNRFC QPE"),
+            aes(x = start + hours(2), y = Inf,
+                label = sprintf(paste("%.1f in since Oct 1 to start of this storm",
+                                      "%.1f in this storm to start of nonzero flow",
+                                      "%.1f in this storm to peak stage", sep = "\n"),
+                                to_storm_start_in, to_first_flow_in, to_peak_in)),
+            hjust = 0, vjust = 1.25, size = 2.4, lineheight = 0.95) +
+  storm_x() +
+  scale_y_continuous(name = "Precipitation (in/6 hr)",
+                     expand = expansion(mult = c(0, 0.45)),
+                     sec.axis = sec_axis(~ . * cum_scale, name = "Since Oct 1 (in)")) +
+  scale_fill_manual(name = NULL, values = c("6-hour" = "grey60")) +
+  scale_linetype_manual(name = NULL, values = c("Cumulative" = "solid")) +
+  guides(fill = guide_legend(order = 1), linetype = guide_legend(order = 2)) +
+  theme(axis.text.x = element_blank(), axis.ticks.x = element_blank())
+
+plt_storm_depth <- ggplot() +
+  geom_line(data = storm_stage, aes(x = timestamp, y = depth, color = code), linewidth = 0.8) +
+  geom_point(data = storm_peaks, aes(x = timestamp, y = depth, color = code), size = 1.5) +
+  geom_text(data = storm_peaks, aes(x = timestamp, y = depth, label = sprintf("%.1f ft", depth)),
+            vjust = -0.7, size = 3) +
+  storm_x() +
+  scale_y_continuous(name = "Water depth (ft)", expand = expansion(mult = c(0, 0.15))) +
+  scale_color_manual(name = NULL, values = site_colors,
+                     breaks = names(gage_labels), labels = gage_labels) +
+  theme(strip.text = element_blank(),
+        axis.text.x = element_text(angle = 45, hjust = 1))
+
+plt_storm_rain / plt_storm_depth
+```
+
+Downstream depth against upstream depth for the same two windows. Each path runs
+forward in time. Depth is not flow, so a shift between years shows that the
+relationship changed, not why.
+
+```{r first_storm_gage_relationship, fig.width=6.5, fig.height=3.8, dpi=300}
+storm_pairs <- storm_stage |>
+  select(storm, code, timestamp, depth) |>
+  pivot_wider(names_from = code, values_from = depth) |>
+  pivot_longer(c(`MC-01`, `MC-02`), names_to = "code", values_to = "downstream") |>
+  drop_na(`MC-03`, downstream) |>
+  arrange(storm, code, timestamp) |>
+  mutate(gage = factor(gage_labels[code], gage_labels))
+
+ggplot(storm_pairs, aes(x = `MC-03`, y = downstream, color = storm)) +
+  geom_path(linewidth = 0.7,
+            arrow = arrow(length = unit(0.08, "in"), type = "closed", ends = "last")) +
+  facet_wrap(~ gage) +
+  scale_color_manual(name = NULL, values = c("First storm, 2025" = "#2a78d6",
+                                             "First storm, 2026" = "#eb6834")) +
+  labs(x = "Upstream depth, MC-03 (ft)", y = "Downstream depth (ft)") +
+  theme(panel.grid.major = element_line(color = "grey90"),
+        legend.position = "bottom")
+```
+
 ## Groundwater Contour Export
 
 Export the IDW-interpolated groundwater elevation surface for a single
