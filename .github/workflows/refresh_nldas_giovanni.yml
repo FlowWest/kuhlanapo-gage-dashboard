@@ -2,10 +2,10 @@ name: Refresh NLDAS Giovanni Time Series
 
 on:
   schedule:
-    # 7:XXam Pacific = 14:XX UTC (standard), 15:XX UTC (DST)
+    # 8:10am Pacific = 16:10 UTC (standard), 15:10 UTC (DST), same time as the HydroVu refresh
     # Run twice; script enforces PT time window
-    - cron: "20 14 * * *"
-    - cron: "20 15 * * *"
+    - cron: "10 16 * * *"
+    - cron: "10 15 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -24,7 +24,7 @@ jobs:
         run: |
           PT_HOUR=$(TZ=America/Los_Angeles date +'%H')
 
-          if [ "$PT_HOUR" = "07" ]; then
+          if [ "$PT_HOUR" = "08" ]; then
             echo "run_job=true" >> $GITHUB_OUTPUT
           else
             echo "run_job=false" >> $GITHUB_OUTPUT
