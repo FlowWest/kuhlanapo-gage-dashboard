@@ -2,10 +2,10 @@ name: USGS Lake Level Refresh
 
 on:
   schedule:
-    # 8:10am Pacific = 16:10 UTC (standard), 15:10 UTC (DST), same time as the HydroVu refresh
+    # 8:30am Pacific = 16:30 UTC (standard), 15:30 UTC (DST), after the HydroVu and NLDAS refreshes
     # Run twice; script enforces PT time window
-    - cron: "10 16 * * *"
-    - cron: "10 15 * * *"
+    - cron: "30 16 * * *"
+    - cron: "30 15 * * *"
   workflow_dispatch:
 
 concurrency:
