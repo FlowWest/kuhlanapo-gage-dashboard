@@ -33,10 +33,11 @@ read_run_summary <- function(path) {
 }
 
 # The snapshot date from the last line publish_data.sh prints
-# ("PUBLISH_RESULT promoted=... snapshot=<date>|none archive=..."); NA if none.
+# ("PUBLISH_RESULT promoted=... snapshot=<release tag>|none archive=..."). The tag is
+# `<prefix>-snapshot-<date>`, so the date is its last ten characters; NA if none.
 snapshot_from_result <- function(result) {
   m <- regmatches(result, regexpr("snapshot=[^ ]+", result))
   if (!length(m)) return(NA_character_)
-  v <- sub("^snapshot=", "", m)
-  if (identical(v, "none") || !grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", v)) NA_character_ else v
+  d <- regmatches(m, regexpr("[0-9]{4}-[0-9]{2}-[0-9]{2}$", m))
+  if (length(d)) d else NA_character_
 }

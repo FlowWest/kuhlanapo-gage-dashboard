@@ -47,6 +47,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 git init -q
+git config core.autocrlf false   # keep log.txt's line endings as written, on any machine
 git remote add origin "$remote"
 G=(git "${auth[@]}" -c "user.name=$NAME" -c "user.email=$EMAIL")
 
