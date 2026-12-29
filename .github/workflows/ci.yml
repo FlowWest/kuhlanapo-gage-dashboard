@@ -38,6 +38,10 @@ jobs:
             any::colorspace
             any::data.table
             any::here
+            any::logger
+            any::httr
+            any::httr2
+            any::jsonlite
             github::FlowWest/rhydrovu@lightweight-public-data-view
 
       - name: Run tests

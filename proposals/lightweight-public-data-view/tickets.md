@@ -92,12 +92,14 @@ Branch: `t11-fetch-scripts`. Depends on: T05, T10. Requirements: R22, R31, R38.
 
 Tests first: per-location fetch errors are logged and counted, not dropped; a failed fetch exits non-zero; timeouts are set; downloads of the release assets retry a few times (a 404 or a dropped connection followed by success is retried, repeated failure errors), because replacing an asset leaves a moment in which it returns 404 (see `docs/data-pipeline.md`).
 
-Scope: `fetch_hydrovu.R` (piezometers fetched daily, using the rhydrovu file-sync helper) and `fetch_usgs_lake_level.R`. Time a full daily run including PZ-B3 and PZ-C3 and record it in the PR (concern 3).
+Scope: new scripts `scripts/fetch_data_hydrovu.R` (piezometers fetched on every run, using the rhydrovu file-sync helper) and `scripts/fetch_data_usgs.R`. The existing `fetch_hydrovu.R`, `fetch_usgs_lake_level.R`, `fetch_nldas_giovanni.R` and the old workflows are **not edited**, because the deployed app relies on them until the transition (T22 deletes them). The new scripts write only to release assets (a staging directory for `publish_data.sh`), never to `data/` or the `data` branch. Time a full daily run including PZ-B3 and PZ-C3 and record it in the PR (concern 3).
 
-## T12: Single daily workflow, with failure notification
-Branch: `t12-daily-workflow`. Depends on: T10, T11, T02. Requirements: R22, R23, R29, R30, R36.
+Done when: `git diff lightweight-public-data-view -- scripts/fetch_hydrovu.R scripts/fetch_usgs_lake_level.R scripts/fetch_nldas_giovanni.R .github/workflows/hydrovu_refresh.yml .github/workflows/usgs_lake_level_refresh.yml .github/workflows/refresh_nldas_giovanni.yml` is empty in the PR, and any `global.R` diff only adds lines. The same rule holds for T12 and T21: new files only, no edits to the old fetch scripts or workflows.
 
-Scope: `daily-data.yml` with two crons plus a PT-hour check (about 8:10 AM PT), `workflow_dispatch`, one concurrency group, minimal permissions, pinned actions. Start as manual-only, then enable the schedule. The old workflows keep running meanwhile. Failure notification uses GitHub's standard failed-workflow notifications (R30), so no custom notifier; confirm the person who last edited the cron has Actions notifications enabled. Run log (R42): a final step appends one line per run (time in PT, run ID, OK/FAIL, latest reading date per source, row counts, snapshot written) to `log.txt` on an orphan `logs` branch and commits it, whether the run passed or failed. The workflow creates the `logs` branch if it doesn't exist, and creates the `data-archive` release if it doesn't exist (the archive itself is release assets, not a branch). This is run history only. GitHub disabling the schedule after 60 days of repo inactivity is a known issue not addressed here (spec Out of scope); document the fix in `docs/data-pipeline.md`: commit a change to the workflow's `cron` line to reactivate it.
+## T12: Single scheduled workflow (three runs a day), with failure notification
+Branch: `t12-scheduled-workflow`. Depends on: T10, T11, T02. Requirements: R22, R23, R29, R30, R36.
+
+Scope: `update-data.yml`, run three times a day at 00:10, 08:10 and 16:10 PT (ten minutes after the vulink uploads at 00:00, 08:00 and 16:00), with a PST and a PDT cron for each (six crons) plus a PT-hour check (hours 00, 08 and 16), `workflow_dispatch`, one concurrency group, minimal permissions, pinned actions. Start as manual-only, then enable the schedule. The old workflows keep running meanwhile. Failure notification uses GitHub's standard failed-workflow notifications (R30), so no custom notifier; confirm the person who last edited the cron has Actions notifications enabled. Run log (R42): a final step appends one line per run (time in PT, run ID, OK/FAIL, latest reading date per source, row counts, snapshot written) to `log.txt` on an orphan `logs` branch and commits it, whether the run passed or failed. The workflow creates the `logs` branch if it doesn't exist, and creates the `data-archive` release if it doesn't exist (the archive itself is release assets, not a branch). This is run history only. GitHub disabling the schedule after 60 days of repo inactivity is a known issue not addressed here (spec Out of scope); document the fix in `docs/data-pipeline.md`: commit a change to the workflow's `cron` line to reactivate it.
 
 Done when: a manual run succeeds; a forced failure leaves published data untouched and sends a GitHub failure notification.
 
@@ -139,7 +141,7 @@ Branch: `t18-page-hardening`. Depends on: T16, T17. Requirements: R17, R21, R39.
 
 Scope: Lighthouse and DevTools run at broadband (under 1 MB gzipped excluding tiles, under 2 s); no CDN requests; CSP via a meta tag; page title and a text alternative for the plots. Record the numbers in the PR.
 
-## T19: Pages deploy in the daily workflow
+## T19: Pages deploy in the scheduled workflow
 Branch: `t19-pages-deploy`. Depends on: T12, T18. Requirements: R18, R22, R32.
 
 Scope: generate the extracts into the Pages artifact on each run (never committed); enable GitHub Pages; confirm the HTTPS URL and that the deploy reaches visitors within about 10 minutes.
@@ -154,7 +156,7 @@ Scope: replace the cache and merge logic in `app.R` with download and cache of o
 ## T21: NLDAS publishes to a release asset, then production Shiny deploy
 Branch: `t21-nldas-and-prod`. Depends on: T20. Requirements: R27.
 
-Needs the owner's explicit approval before the production deploy. NLDAS uploads only its own asset and never touches promotion or `data-previous`.
+Needs the owner's explicit approval before the production deploy. NLDAS uploads only its own asset and never touches promotion or `data-previous`. The release-asset NLDAS script and workflow are new files (`fetch_data_earthdata.R`, `nldas_release.yml`); the existing NLDAS script and workflow keep feeding the `data` branch, unedited, until T22.
 
 ## T22: Land Trust preview, embed swap and retirement of the old pipeline
 Branch: `t22-transition`. Depends on: T19, T21. Requirements: R19, spec Transition.
@@ -162,7 +164,7 @@ Branch: `t22-transition`. Depends on: T19, T21. Requirements: R19, spec Transiti
 Checklist, each with the owner's approval where it is destructive:
 - Send the Land Trust the preview URL and caption text; agree desktop and mobile embed heights.
 - The Land Trust's editor swaps the three iframes for the single embed.
-- Disable the old HydroVu and USGS workflows.
+- Disable the old HydroVu, USGS and NLDAS workflows, and delete the old `scripts/fetch_hydrovu.R`, `scripts/fetch_usgs_lake_level.R` and `scripts/fetch_nldas_giovanni.R` (the new `fetch_data_*` scripts replace them).
 - Delete the `data` branch (irreversible).
 - Take down the old map app (kuulanapo-restoration-map).
 - Update CLAUDE.md and set Status to `shipped` on intent.md, spec.md and plan.md.
