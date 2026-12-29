@@ -26,7 +26,7 @@ on:
         type: string
         default: data
       fresh:
-        description: "Ignore the stored files and start from the sources (HydroVu: only the last 14 days). For trying a run under a scratch prefix; on real data the checks will refuse it, since readings would go missing."
+        description: "Ignore the stored files and start from the sources (HydroVu: only the last 14 days). Only useful for deliberately forcing a failed run: the piezometers have no readings in that window, so the run fails."
         type: boolean
         default: false
       first_run:

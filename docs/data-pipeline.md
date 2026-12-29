@@ -90,7 +90,9 @@ Inputs:
   makes the run read and write `<prefix>-latest`, `<prefix>-previous`, ... instead, which
   is how to try a run without touching the real releases. Such a run is not logged.
 - `fresh`: ignore the stored files and start from the sources (HydroVu: the last 14 days).
-  For scratch prefixes only; on real data the checks refuse it.
+  The piezometers have no readings in that window (they are pulled by hand), HydroVu answers
+  404 for them, and the run fails at the fetch step. That makes it a safe way to force a failed
+  run; it cannot be used to rebuild the data.
 - `first_run`: skip the comparison with the previous cleaned file. Only for the one run
   that creates `gage_cleaned.rds`, because `data-latest` does not have it until then.
 
