@@ -10,13 +10,14 @@ source(test_path("../../pipeline/runlog.R"), local = FALSE)
 # ---- the run line ---------------------------------------------------------------
 
 summ <- list(latest_hydrovu = "2026-12-29 08:00", latest_usgs = "2026-12-29 07:45",
-             rows_raw = 1870000L, rows_lake_level = 40123L, rows_cleaned = 316930L)
+             latest_nldas = "2026-12-24 04:00",
+             rows_raw = 1870000L, rows_lake_level = 40123L, rows_precip = 18696L, rows_cleaned = 316930L)
 
 test_that("an OK run line has the time in PT, run id, status, latest dates, row counts and snapshot", {
   line <- format_run_line(as.POSIXct("2026-12-29 16:14:05", tz = "UTC"), "123456", "OK", summ, snapshot = "2026-12-29")
   expect_equal(line, paste(
     "2026-12-29 08:14 PST | run 123456 | OK | hydrovu 2026-12-29 08:00 | usgs 2026-12-29 07:45",
-    "| rows raw 1870000, usgs 40123, cleaned 316930 | snapshot 2026-12-29"))
+    "| nldas 2026-12-24 04:00 | rows raw 1870000, usgs 40123, precip 18696, cleaned 316930 | snapshot 2026-12-29"))
 })
 
 test_that("the time is in Pacific time across daylight saving", {
@@ -28,8 +29,16 @@ test_that("the time is in Pacific time across daylight saving", {
 test_that("a failed run with no summary still gives one line, with dashes", {
   line <- format_run_line(as.POSIXct("2026-12-29 16:14:05", tz = "UTC"), "77", "FAIL", list(), snapshot = NA)
   expect_equal(line, paste(
-    "2026-12-29 08:14 PST | run 77 | FAIL | hydrovu - | usgs - | rows raw -, usgs -, cleaned - | snapshot none"))
+    "2026-12-29 08:14 PST | run 77 | FAIL | hydrovu - | usgs - | nldas - | rows raw -, usgs -, precip -, cleaned - | snapshot none"))
   expect_length(strsplit(line, "\n")[[1]], 1)
+})
+
+test_that("notes from the run are added at the end, on the same line", {
+  line <- format_run_line(as.POSIXct("2026-12-29 16:14:05", tz = "UTC"), "5", "OK", summ, snapshot = NA,
+                          notes = c("hydrovu: 3 of 17 locations failed", "usgs: request failed"))
+  expect_match(line, "\\| notes hydrovu: 3 of 17 locations failed; usgs: request failed$")
+  expect_length(strsplit(line, "\n")[[1]], 1)
+  expect_false(grepl("notes", format_run_line(Sys.time(), "5", "OK", summ, notes = character())))
 })
 
 test_that("a status other than OK or FAIL is refused, and the line never holds a newline", {
@@ -178,4 +187,52 @@ test_that("a build that would lose published readings fails and writes no cleane
   expect_equal(r$status, 1L)
   expect_match(paste(r$out, collapse = "\n"), "missing|lost|no longer", ignore.case = TRUE)
   expect_false(file.exists(file.path(d$publish, "gage_cleaned.rds")))
+})
+
+test_that("the summary's HydroVu date is the newest gage reading, not a piezometer's", {
+  d <- fixture_dirs()
+  raw <- readRDS(file.path(d$publish, "gage_data.rds"))
+  # piezometer readings are pulled by hand, so a late one must not make the gages look fresh
+  late <- raw[raw$category == "Piezometer", ][1, ]
+  late$timestamp <- max(raw$timestamp) + 86400
+  saveRDS(rbind(raw, late), file.path(d$publish, "gage_data.rds"))
+  r <- run_build(d$publish, d$run, env = c(BUILD_FIRST_RUN = "true"))
+  s <- read_run_summary(file.path(d$run, "run_summary.json"))
+  gage_max <- max(raw$timestamp[raw$category != "Piezometer"])
+  expect_equal(s$latest_hydrovu, format(lubridate::with_tz(gage_max, "America/Los_Angeles"), "%Y-%m-%d %H:%M"))
+})
+
+precip_fixture <- function(n = 48) {
+  ts <- as.POSIXct("2026-07-20 00:00:00", tz = "UTC") + 3600 * (seq_len(n) - 1)
+  tibble::tibble(site = rep(c("KPD", "UMC"), each = n), timestamp_utc = rep(ts, 2),
+                 precip_mm = 0.1, precip_in = 0.1 / 25.4,
+                 timestamp = lubridate::with_tz(rep(ts, 2), "America/Los_Angeles"))
+}
+
+test_that("a precipitation file in the publish directory is checked and goes in the summary", {
+  d <- fixture_dirs()
+  saveRDS(precip_fixture(), file.path(d$publish, "precip_ts.rds"))
+  r <- run_build(d$publish, d$run, env = c(BUILD_FIRST_RUN = "true"))
+  expect_equal(r$status, 0L, info = paste(r$out, collapse = "\n"))
+  s <- read_run_summary(file.path(d$run, "run_summary.json"))
+  expect_equal(s$rows_precip, 96L)
+  expect_match(s$latest_nldas, "^2026-07-2[01] ")
+})
+
+test_that("a bad precipitation file stops the build and no cleaned file is written", {
+  d <- fixture_dirs()
+  p <- precip_fixture(); p$precip_mm[1] <- -5
+  saveRDS(p, file.path(d$publish, "precip_ts.rds"))
+  r <- run_build(d$publish, d$run, env = c(BUILD_FIRST_RUN = "true"))
+  expect_equal(r$status, 1L)
+  expect_match(paste(r$out, collapse = "\n"), "negative", ignore.case = TRUE)
+  expect_false(file.exists(file.path(d$publish, "gage_cleaned.rds")))
+})
+
+test_that("without a precipitation file the build still passes, and the summary has no NLDAS date", {
+  d <- fixture_dirs()
+  r <- run_build(d$publish, d$run, env = c(BUILD_FIRST_RUN = "true"))
+  expect_equal(r$status, 0L, info = paste(r$out, collapse = "\n"))
+  s <- read_run_summary(file.path(d$run, "run_summary.json"))
+  expect_null(s$latest_nldas)
 })
