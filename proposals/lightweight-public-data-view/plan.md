@@ -6,9 +6,10 @@ Commands below come from the repo itself and CLAUDE.md. There is no test runner 
 ## Files that change
 
 **This repo, pipeline**
-- `scripts/fetch_hydrovu.R`: read and write release assets instead of `data/*.rds`; use the rhydrovu file-sync helper; fetch piezometers daily (drop `UPDATE_PIEZOMETERS`); add `logger`, request timeouts, per-location error logging and a non-zero exit on failure (R22, R31, R38).
-- `scripts/fetch_usgs_lake_level.R`: same I/O change, `logger`, timeouts, exit codes.
-- `scripts/fetch_nldas_giovanni.R` and `.github/workflows/refresh_nldas_giovanni.yml`: only the publish target changes, from the `data` branch to a release asset (spec Pipeline).
+- `scripts/daily_fetch_hydrovu.R` (new): reads and writes release assets instead of `data/*.rds`; uses the rhydrovu file-sync helper; fetches piezometers daily (no `UPDATE_PIEZOMETERS` switch); adds `logger`, request timeouts, per-location error logging and a non-zero exit on failure (R22, R31, R38).
+- `scripts/daily_fetch_usgs_lake_level.R` (new): same I/O change, `logger`, timeouts, exit codes.
+- **The existing `scripts/fetch_hydrovu.R`, `scripts/fetch_usgs_lake_level.R`, `scripts/fetch_nldas_giovanni.R` and the three old workflows are not edited until the transition (step 12).** The deployed app depends on the `data` branch they feed, so the new scripts are added beside them, write only to release assets, and never touch `data/` or the `data` branch. The old scripts are deleted in T22, together with disabling the old workflows. Until then `global.R` keeps everything the old scripts use (`sensors`, `gages`, `factor_hydrovu_strings()`, `unfactor_hydrovu_strings()`).
+- `scripts/daily_fetch_nldas_giovanni.R` and `.github/workflows/nldas_release.yml` (new, T21): the same NLDAS fetch publishing to a release asset instead of the `data` branch (spec Pipeline). The existing NLDAS script and workflow keep feeding the `data` branch, unedited, until the transition (T22).
 - `scripts/build_data.R` (new): the build step. It cleans, validates, and writes the cleaned dataset and the public extracts.
 - `scripts/publish_data.sh` (new): release logic using the `gh` CLI. It uploads to a staging release, promotes to `data-latest`, moves the old files to `data-previous`, writes weekly `data-snapshot-<date>` releases of the whole of `data-latest` (keeps 8, prunes only that prefix), and writes the monthly `data-archive` (R29, R35).
 - `pipeline/clean.R` (new): `build_df_pivot()` moves here from `global.R`, builds both smoothed and unsmoothed columns, drops invalid pre-deployment readings (before 2025-12-03), and passes the KuhlaʼNapo troll-QA values explicitly (R24, R25).

@@ -10,7 +10,7 @@ A Shiny app (deployed to shinyapps.io as `flowwest/kuhlanapo-gage-dashboard`) sh
 
 - Run the app locally: `shiny::runApp()` from the repo root (the app uses `here::here()`, so run it from the project root). Set `FORCE_LOCAL <- T` in `app.R` to use `.cache/` data only.
 - URL parameters: `?mode=stage` or `?mode=piezo` selects a view, and `?smooth` suppresses the daily groundwater cycle. These are the views embedded on the Land Trust's Wix page, so keep them working.
-- Fetch scripts (need `HYDROVU_CLIENT_ID` and `HYDROVU_CLIENT_SECRET` in the environment, e.g. `.Renviron`): `Rscript scripts/fetch_hydrovu.R`, `scripts/fetch_usgs_lake_level.R`, `scripts/fetch_nldas_giovanni.R`.
+- Fetch scripts (need `HYDROVU_CLIENT_ID` and `HYDROVU_CLIENT_SECRET` in the environment, e.g. `.Renviron`): `Rscript scripts/fetch_hydrovu.R`, `scripts/fetch_usgs_lake_level.R`, `scripts/fetch_nldas_giovanni.R`. These and the three old workflows feed the `data` branch that the deployed app reads. **Do not edit them** until the transition (T22) deletes them; the lightweight view's fetch scripts are new files named `scripts/daily_fetch_*.R` that write only to release assets.
 - Report figures: knit `data-raw/report_figures.Rmd` with `rmarkdown::render()`.
 - Deploy: `rsconnect::deployApp()`. Always ask the user before deploying or changing anything on prod. The dev app has its own `.dcf` under `rsconnect/`. The app now calls rhydrovu's troll QA functions, and shinyapps.io installs rhydrovu from the source recorded for the locally installed copy, so install the troll-function version of rhydrovu (see Architecture) before deploying.
 

@@ -92,7 +92,9 @@ Branch: `t11-fetch-scripts`. Depends on: T05, T10. Requirements: R22, R31, R38.
 
 Tests first: per-location fetch errors are logged and counted, not dropped; a failed fetch exits non-zero; timeouts are set; downloads of the release assets retry a few times (a 404 or a dropped connection followed by success is retried, repeated failure errors), because replacing an asset leaves a moment in which it returns 404 (see `docs/data-pipeline.md`).
 
-Scope: `fetch_hydrovu.R` (piezometers fetched daily, using the rhydrovu file-sync helper) and `fetch_usgs_lake_level.R`. Time a full daily run including PZ-B3 and PZ-C3 and record it in the PR (concern 3).
+Scope: new scripts `scripts/daily_fetch_hydrovu.R` (piezometers fetched daily, using the rhydrovu file-sync helper) and `scripts/daily_fetch_usgs_lake_level.R`. The existing `fetch_hydrovu.R`, `fetch_usgs_lake_level.R`, `fetch_nldas_giovanni.R` and the old workflows are **not edited**, because the deployed app relies on them until the transition (T22 deletes them). The new scripts write only to release assets (a staging directory for `publish_data.sh`), never to `data/` or the `data` branch. Time a full daily run including PZ-B3 and PZ-C3 and record it in the PR (concern 3).
+
+Done when: `git diff lightweight-public-data-view -- scripts/fetch_hydrovu.R scripts/fetch_usgs_lake_level.R scripts/fetch_nldas_giovanni.R .github/workflows` is empty in the PR, and any `global.R` diff only adds lines. The same rule holds for T12 and T21: new files only, no edits to the old fetch scripts or workflows.
 
 ## T12: Single daily workflow, with failure notification
 Branch: `t12-daily-workflow`. Depends on: T10, T11, T02. Requirements: R22, R23, R29, R30, R36.
@@ -154,7 +156,7 @@ Scope: replace the cache and merge logic in `app.R` with download and cache of o
 ## T21: NLDAS publishes to a release asset, then production Shiny deploy
 Branch: `t21-nldas-and-prod`. Depends on: T20. Requirements: R27.
 
-Needs the owner's explicit approval before the production deploy. NLDAS uploads only its own asset and never touches promotion or `data-previous`.
+Needs the owner's explicit approval before the production deploy. NLDAS uploads only its own asset and never touches promotion or `data-previous`. The release-asset NLDAS script and workflow are new files (`daily_fetch_nldas_giovanni.R`, `nldas_release.yml`); the existing NLDAS script and workflow keep feeding the `data` branch, unedited, until T22.
 
 ## T22: Land Trust preview, embed swap and retirement of the old pipeline
 Branch: `t22-transition`. Depends on: T19, T21. Requirements: R19, spec Transition.
@@ -162,7 +164,7 @@ Branch: `t22-transition`. Depends on: T19, T21. Requirements: R19, spec Transiti
 Checklist, each with the owner's approval where it is destructive:
 - Send the Land Trust the preview URL and caption text; agree desktop and mobile embed heights.
 - The Land Trust's editor swaps the three iframes for the single embed.
-- Disable the old HydroVu and USGS workflows.
+- Disable the old HydroVu, USGS and NLDAS workflows, and delete the old `scripts/fetch_hydrovu.R`, `scripts/fetch_usgs_lake_level.R` and `scripts/fetch_nldas_giovanni.R` (the new `daily_fetch_*` scripts replace them).
 - Delete the `data` branch (irreversible).
 - Take down the old map app (kuulanapo-restoration-map).
 - Update CLAUDE.md and set Status to `shipped` on intent.md, spec.md and plan.md.
