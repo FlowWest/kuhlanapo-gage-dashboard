@@ -47,6 +47,8 @@ test_that("the summary round-trips through its JSON file, and a missing file is 
 
 test_that("snapshot_from_result reads the PUBLISH_RESULT line", {
   expect_equal(snapshot_from_result("PUBLISH_RESULT promoted=5 snapshot=2026-12-29 archive=none"), "2026-12-29")
+  # publish_data.sh reports the snapshot's release tag, which ends in the date
+  expect_equal(snapshot_from_result("PUBLISH_RESULT promoted=true snapshot=data-snapshot-2026-12-29 archive=2026-12"), "2026-12-29")
   expect_true(is.na(snapshot_from_result("PUBLISH_RESULT promoted=5 snapshot=none archive=none")))
   expect_true(is.na(snapshot_from_result("")))
 })
