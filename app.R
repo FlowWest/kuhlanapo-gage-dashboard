@@ -18,9 +18,12 @@ source(here::here("global.R"))
 
 INTERACTIVE <- TRUE
 
-# refresh cache if >24 hours old or if it's passed 8 AM on a new day
+# refresh cache if >24 hours old or if it's passed 8:45 AM on a new day. The data
+# workflows run at 8:10 (HydroVu), 8:20 (NLDAS) and 8:30 (USGS) PT, so 8:45 is
+# after the last of them has pushed; an earlier boundary could cache the previous
+# day's data for a whole day.
 CACHE_TTL <- 24 * 60 * 60
-FORCE_REFRESH_TIME_PT <- "08:00"  # wall-clock time in America/Los_Angeles (DST-aware)
+FORCE_REFRESH_TIME_PT <- "08:45"  # wall-clock time in America/Los_Angeles (DST-aware)
 
 # No future plan is set, so cache refreshes run sequentially in the main
 # process. plan(multisession) was tried, but on the 1 GB "large" shinyapps.io
@@ -181,7 +184,7 @@ cache_is_stale <- function(cache_data_file) {
   ttl_stale <- age_sec > CACHE_TTL
   
   # Forced daily refresh boundary
-  # (08:00 on today's Los Angeles calendar date -- not the server's, which is
+  # (08:45 on today's Los Angeles calendar date -- not the server's, which is
   # UTC on shinyapps.io -- parsed in that zone so it tracks PST/PDT)
   today_refresh_time <- lubridate::ymd_hm(
     paste(as.Date(now_pt, tz = "America/Los_Angeles"), FORCE_REFRESH_TIME_PT),
