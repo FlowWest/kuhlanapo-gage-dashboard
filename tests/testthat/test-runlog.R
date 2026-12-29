@@ -130,7 +130,7 @@ BUILD <- normalizePath(test_path("../../scripts/build_data.R"), winslash = "/", 
 RSCRIPT <- file.path(R.home("bin"), "Rscript")
 
 run_build <- function(publish, run, previous = NULL, env = character()) {
-  e <- c(PUBLISH_DIR = publish, RUN_DIR = run, BUILD_NOW = "2026-02-01 12:00:00",
+  e <- c(PUBLISH_DIR = publish, RUN_DIR = run, BUILD_NOW = "2026-08-01 12:00:00",
          if (!is.null(previous)) c(PREVIOUS_DIR = previous), env)
   out <- withr::with_envvar(as.list(e), suppressWarnings(
     system2(RSCRIPT, c("--no-environ", shQuote(BUILD), "2>&1"), stdout = TRUE, stderr = TRUE)))
