@@ -8,14 +8,13 @@ suppressMessages({
 })
 source(test_path("../../global.R"), local = FALSE)
 source(test_path("../../pipeline/fetch.R"), local = FALSE)
+init_fetch_logging(appender = logger::appender_void)   # quiet unless a test captures the log
 
 # run expr with the log captured; returns the log lines (the value is dropped)
 capture_log <- function(expr) {
   lines <- character()
-  old <- logger::log_appender()
-  on.exit(logger::log_appender(old))
-  logger::log_appender(function(l) lines <<- c(lines, l))
-  init_fetch_logging(appender = logger::log_appender())
+  on.exit(init_fetch_logging(appender = logger::appender_void))
+  init_fetch_logging(appender = function(l) lines <<- c(lines, l))
   try(expr, silent = TRUE)
   lines
 }
@@ -92,6 +91,21 @@ test_that("run_main logs an error and exits 1 when the script errors", {
 test_that("log messages containing braces are logged as written", {
   lines <- capture_log(run_main(stop("bad {json} body"), exit = function(status) NULL))
   expect_true(any(grepl("bad {json} body", lines, fixed = TRUE)))
+})
+
+test_that("the HydroVu script exits non-zero, and writes nothing, without credentials", {
+  out <- tempfile("publish-")
+  root <- normalizePath(test_path("../.."))
+  rscript <- file.path(R.home("bin"), "Rscript")
+  res <- withr::with_envvar(
+    c(HYDROVU_CLIENT_ID = "", HYDROVU_CLIENT_SECRET = "", PUBLISH_DIR = out),
+    withr::with_dir(root,
+      # --no-environ: ignore a developer's .Renviron, which holds real credentials
+      suppressWarnings(system2(rscript, c("--no-environ", "scripts/daily_fetch_hydrovu.R"),
+                               stdout = TRUE, stderr = TRUE))))
+  expect_equal(attr(res, "status"), 1L)
+  expect_true(any(grepl("HYDROVU_CLIENT_ID and HYDROVU_CLIENT_SECRET must be set", res)))
+  expect_false(dir.exists(out))
 })
 
 # ---- timeouts ---------------------------------------------------------------

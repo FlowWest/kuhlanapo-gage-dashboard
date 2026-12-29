@@ -10,3 +10,4 @@ tests
 .pre-commit-config.yaml
 proposals
 docs
+publish

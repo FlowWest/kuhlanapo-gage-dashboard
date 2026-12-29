@@ -94,7 +94,7 @@ Tests first: per-location fetch errors are logged and counted, not dropped; a fa
 
 Scope: new scripts `scripts/daily_fetch_hydrovu.R` (piezometers fetched daily, using the rhydrovu file-sync helper) and `scripts/daily_fetch_usgs_lake_level.R`. The existing `fetch_hydrovu.R`, `fetch_usgs_lake_level.R`, `fetch_nldas_giovanni.R` and the old workflows are **not edited**, because the deployed app relies on them until the transition (T22 deletes them). The new scripts write only to release assets (a staging directory for `publish_data.sh`), never to `data/` or the `data` branch. Time a full daily run including PZ-B3 and PZ-C3 and record it in the PR (concern 3).
 
-Done when: `git diff lightweight-public-data-view -- scripts/fetch_hydrovu.R scripts/fetch_usgs_lake_level.R scripts/fetch_nldas_giovanni.R .github/workflows` is empty in the PR, and any `global.R` diff only adds lines. The same rule holds for T12 and T21: new files only, no edits to the old fetch scripts or workflows.
+Done when: `git diff lightweight-public-data-view -- scripts/fetch_hydrovu.R scripts/fetch_usgs_lake_level.R scripts/fetch_nldas_giovanni.R .github/workflows/hydrovu_refresh.yml .github/workflows/usgs_lake_level_refresh.yml .github/workflows/refresh_nldas_giovanni.yml` is empty in the PR, and any `global.R` diff only adds lines. The same rule holds for T12 and T21: new files only, no edits to the old fetch scripts or workflows.
 
 ## T12: Single daily workflow, with failure notification
 Branch: `t12-daily-workflow`. Depends on: T10, T11, T02. Requirements: R22, R23, R29, R30, R36.
