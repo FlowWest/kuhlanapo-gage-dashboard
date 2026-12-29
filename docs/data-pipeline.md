@@ -1,7 +1,7 @@
 # Data pipeline: where the data lives and how to restore it
 
 This covers the published data files. The proposal behind it is in
-`proposals/lightweight-public-data-view/`. Parts marked *(T11)* or *(T12)* are added
+`proposals/lightweight-public-data-view/`. Parts marked *(T20)* or later are added
 by later tickets; this page is kept in step as they land.
 
 ## Where the data is
@@ -24,7 +24,7 @@ restore is consistent.
 
 ## How a publish works
 
-`scripts/publish_data.sh publish --dir DIR` (run by the scheduled workflow, *(T12)*):
+`scripts/publish_data.sh publish --dir DIR` (run by the scheduled workflow):
 
 1. runs the caller's check, if given; a failed check stops here and nothing on GitHub changes;
 2. uploads the files to `data-staging` and verifies size and SHA-256;
@@ -38,10 +38,10 @@ Pruning only ever deletes releases whose tag is exactly `data-snapshot-<YYYY-MM-
 script refuses to delete any other release. Replacing an asset takes a moment in which a
 reader could get a 404 for that file. The scripts and the app that read `data-latest` retry
 a failed download a few times, a few seconds apart, so a reader that hits that moment
-simply gets the file on the next try *(T11, T20)*.
+simply gets the file on the next try (the fetch scripts do; the Shiny app will in T20).
 
 The script prints `PUBLISH_RESULT promoted=... snapshot=... archive=...`, which the workflow
-writes to the run log *(T12)*. Its tests run against scratch releases named
+writes to the run log. Its tests run against scratch releases named
 `zz-t10-<id>-*` and delete them afterwards:
 
 ```sh
@@ -52,13 +52,73 @@ They need `gh` with write access, so CI skips them.
 
 ## Run a publish by hand
 
-The normal way is the scheduled workflow's manual run (**Actions → Run workflow**) *(T12)*; no
+The normal way is the scheduled workflow's manual run (**Actions → Run workflow**, see below); no
 data is published from a local machine. For an emergency, the script can be run with a
 maintainer's `gh` login, from a clean directory holding exactly the files to publish:
 
 ```sh
 scripts/publish_data.sh publish --dir path/to/files
 ```
+
+## The scheduled workflow
+
+`.github/workflows/update-data.yml` ("Update data") runs three times a day, at 00:10, 08:10
+and 16:10 Pacific time, ten minutes after the vulinks upload to HydroVu. It is the only
+writer of the data files except the NLDAS workflow. In order:
+
+1. `gate`: GitHub cron is in UTC, so each time has a PST and a PDT entry (six crons). The run
+   goes ahead only if it is 00, 08 or 16 o'clock in Pacific time; the other entry of the pair
+   skips. A manual run always goes ahead.
+2. `scripts/fetch_data_hydrovu.R` and `scripts/fetch_data_usgs.R` extend the stored files
+   from the `data-latest` release (retrying a 404) and leave them in `publish/`.
+3. `scripts/build_data.R` checks the fetched data, cleans it into `gage_cleaned.rds`, and
+   checks that, each against what is currently published (nothing may go missing).
+4. `scripts/publish_data.sh` publishes (staging, promotion, backups) as above.
+5. Whatever happened, `scripts/append_log.sh` adds a line to `log.txt` on the `logs` branch.
+
+Each step fails the run on any error and a failed step skips the ones after it, so a bad
+fetch or a failed check publishes nothing and the files in `data-latest` stay as they were.
+GitHub then sends its standard failed-workflow email to whoever last edited the workflow's
+`cron` lines (if they have Actions notifications on).
+
+### Run it by hand
+
+**Actions → Update data → Run workflow** (or `gh workflow run update-data.yml --ref <branch>`).
+Inputs:
+
+- `release_prefix`: `data` for the real data. Any other value (letters, digits, `-`, `_`)
+  makes the run read and write `<prefix>-latest`, `<prefix>-previous`, ... instead, which
+  is how to try a run without touching the real releases. Such a run is not logged.
+- `fresh`: ignore the stored files and start from the sources (HydroVu: the last 14 days).
+  For scratch prefixes only; on real data the checks refuse it.
+- `first_run`: skip the comparison with the previous cleaned file. Only for the one run
+  that creates `gage_cleaned.rds`, because `data-latest` does not have it until then.
+
+### The run log
+
+`log.txt` on the orphan `logs` branch has one line per run, newest last:
+
+```
+2026-12-29 08:14 PST | run 123456 | OK | hydrovu 2026-12-29 08:00 | usgs 2026-12-29 07:45 | rows raw 1870000, usgs 40123, cleaned 316930 | snapshot 2026-12-29
+```
+
+Time in Pacific time, run ID (the run's URL is `/actions/runs/<id>`), `OK` or `FAIL`, the
+newest reading per source, row counts, and the weekly snapshot date if this run wrote one
+(`snapshot none` otherwise). A failed run has dashes for whatever it did not get to. The
+branch is created by the first run. It is history only; nothing reads it back.
+
+### If the schedule stops
+
+GitHub switches off scheduled workflows in a public repository after 60 days with no
+repository activity, and a stopped schedule sends no failure email. The page's "Data
+through" date shows a stall. To reactivate, commit a change to one of the workflow's `cron`
+lines (for example, edit the comment beside it) and merge it.
+
+### Before the schedule goes live
+
+A scheduled run fails (and emails) if `data-latest` does not exist or lacks the raw files,
+so seed it first (below) and run once by hand with `first_run` ticked. The workflow's
+schedule only takes effect once the file is on `main`.
 
 ## Restore
 
@@ -104,8 +164,9 @@ A cleaned dataset restored from an older run is rebuilt from the raw files on th
 ## Re-fetch from the sources
 
 HydroVu and USGS stay the sources of truth, so the raw files can be rebuilt with a full
-fetch if every backup is bad. *(T11 adds the full-refresh option to the fetch scripts and
-documents it here.)*
+fetch if every backup is bad. The fetch scripts start from the sources with `FETCH_FRESH=true`,
+but that fetches only the last 14 days of HydroVu readings. It does not bring back older
+history (including the manually downloaded piezometer pulls), so restore from a backup first.
 
 ## Seeding `data-latest` (one time)
 
