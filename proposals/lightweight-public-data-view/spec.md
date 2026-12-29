@@ -2,7 +2,7 @@
 Source: [intent.md](intent.md) (accepted 2026-12-10, from commit a13e8ee). Author: Sadie Gill and Skyler Lewis, FlowWest. Status: accepted.
 
 ## Summary
-A static web page, rebuilt daily and embedded on the Lake County Land Trust's Wix page as a single iframe. It shows a map of the monitoring locations linked to two plots, streamgage depth and groundwater elevation with lake level, so community members and donors can see quickly how water on the preserve is behaving. The page links to the full Shiny dashboard. Behind both views, the pipeline is restructured so cleaning runs once a day in CI and both read the same cleaned output. Everything except the shared rhydrovu functions lives in the single kuhlanapo-gage-dashboard repository.
+A static web page, rebuilt three times a day and embedded on the Lake County Land Trust's Wix page as a single iframe. It shows a map of the monitoring locations linked to two plots, streamgage depth and groundwater elevation with lake level, so community members and donors can see quickly how water on the preserve is behaving. The page links to the full Shiny dashboard. Behind both views, the pipeline is restructured so cleaning runs in CI on each scheduled run (three times a day) and both read the same cleaned output. Everything except the shared rhydrovu functions lives in the single kuhlanapo-gage-dashboard repository.
 
 ## Requirements
 
@@ -36,7 +36,7 @@ A static web page, rebuilt daily and embedded on the Lake County Land Trust's Wi
 21. The page contains no credentials and calls no HydroVu, USGS, or Shiny endpoints at view time.
 
 **Pipeline**
-22. One scheduled daily job (about 8:10 AM PT, shortly after the 8 AM telemetry upload) fetches HydroVu (streamgages and piezometers) and USGS lake level, builds the cleaned dataset, and rebuilds and deploys the page.
+22. One scheduled job, run three times a day at 00:10, 08:10 and 16:10 PT (ten minutes after the vulink uploads at 00:00, 08:00 and 16:00 local time), fetches HydroVu (streamgages and piezometers) and USGS lake level, builds the cleaned dataset, and rebuilds and deploys the page.
 23. A manual refresh runs the same job on demand, queued with the scheduled run. No data is published from a local machine.
 24. The cleaned dataset comes from the existing cleaning logic, which exists exactly once (KuhlaʼNapo pipeline here, troll QA functions in rhydrovu).
 25. Cleaning drops only invalid readings timestamped before the network's first real reading (2025-12-03; this removes the 21 rows stamped 1970-01-01). Real readings from 2025-12-03 11:00 PT (19:00 UTC) to 2025-12-05 07:45 PT stay in the cleaned dataset. Both views start at a shared display start of 2025-12-05 08:00 PT (chosen by the product owner as the start of the deployment record; PZ-B1 has no readings until 2026-04-30), so those early readings are kept but not shown.
@@ -56,14 +56,14 @@ A static web page, rebuilt daily and embedded on the Lake County Land Trust's Wi
 39. The page serves its libraries from its own site (no CDN), and sets a Content Security Policy through a meta tag if GitHub Pages' lack of response headers allows it effectively.
 40. Changes reach `main` through pull requests, and a pull request check runs the tests: the cleaned-dataset match (R26), the extract writer, and the moved rhydrovu functions.
 41. The functions moved into rhydrovu have roxygen documentation with units, signal errors with `cli::cli_abort()`, validate their inputs, have matching testthat files, and are recorded in NEWS.md.
-42. Each daily run appends one line (time in PT, run ID, OK or FAIL, latest reading date per source, row counts, snapshot written if any) to `log.txt` on an orphan `logs` branch, and commits it. This keeps a run history beyond the 90-day Actions log retention. It is not a guard against GitHub disabling the schedule (see Out of scope).
+42. Each run appends one line (time in PT, run ID, OK or FAIL, latest reading date per source, row counts, snapshot written if any) to `log.txt` on an orphan `logs` branch, and commits it. This keeps a run history beyond the 90-day Actions log retention. It is not a guard against GitHub disabling the schedule (see Out of scope).
 
 ## Design
 
 ### Overview
 ```
 HydroVu API ─┐                     ┌─> cleaned dataset (release asset) ─> Shiny app (reads, no cleaning)
-USGS API ────┼─> daily workflow ───┤
+USGS API ────┼─> cron workflow  ───┤
              │   fetch → clean     └─> public extracts (JSON) ─> static page (GitHub Pages) ─> Wix iframe
 (NLDAS: separate workflow, publishes its own release asset)
 ```
@@ -79,7 +79,7 @@ USGS API ────┼─> daily workflow ───┤
     - Actions artifacts: they expire.
     - The Pages site: each run would republish the whole site, tying the data's availability to the page deploy and growing the Pages artifact by about 25 MB. (Release assets in a public repository are just as public, so this isn't about privacy; see Assumptions.)
     - S3: new credentials and cost.
-- **Fetch.** Piezometers are fetched daily (concern 3). All KuhlaʼNapo piezometers are manually downloaded trolls with no telemetry, so most days their fetch returns nothing. New field downloads appear in both views at the next run.
+- **Fetch.** Piezometers are fetched on every run (concern 3). All KuhlaʼNapo piezometers are manually downloaded trolls with no telemetry, so on most runs their fetch returns nothing. New field downloads appear in both views at the next run.
 - **Build.** Runs the cleaning logic with and without smoothing and publishes one cleaned dataset holding both variants as columns, plus the page's extracts. Measured on the 2026-10-14 data (1.37 M raw rows):
   - Shiny's startup work today is about 7 s to read the raw file plus about 14 s to clean.
   - The cleaned dataset is about 317 k rows, 12.9 MB, and reads in 0.4 s.
@@ -108,7 +108,7 @@ USGS API ────┼─> daily workflow ───┤
 - The Pages URL follows the repository name. GitHub doesn't redirect Pages URLs after a rename, so renaming the repository would break the embed.
 - **Single repository.** The page source lives in kuhlanapo-gage-dashboard with the pipeline and the Shiny app, and is kept out of the Shiny bundle by listing its directory in `.rscignore`, as `scripts` and `.github` already are. That needs confirming with a test deploy to a dev app, per the standing rule to ask before touching prod. Extracts are generated into each Pages deployment and never committed. *Reasons:*
   - The R code that writes the extract format and the JS that reads it change in one pull request.
-  - The daily job builds and deploys with no cross-repo trigger or token.
+  - The scheduled job builds and deploys with no cross-repo trigger or token.
   - The page can't fetch release assets at view time. As verified on 2026-12-10, release downloads send no `Access-Control-Allow-Origin` header, so browsers block them. R isn't affected by CORS.
 - Pages sends `Cache-Control: max-age=600`, so a deploy reaches visitors within about 10 minutes. The repository is public, and Pages isn't enabled yet.
 - *Not chosen:*
@@ -119,7 +119,7 @@ USGS API ────┼─> daily workflow ───┤
 | Where | What |
 |---|---|
 | rhydrovu (additive only) | The troll QA functions (`submerged_depth_ft()`, `wet_state()`, `clean_piezo_depth()`, `remove_diurnal()`). An incremental file-sync helper for the load, compute-windows, fetch, append, and save pattern duplicated today in this repo and butte-creek-gage-dashboard. String-factoring storage helpers. A warning for unknown `parameter_id`s. |
-| This repository, shared by both views | Site and sensor metadata, survey values, colors, map layers, the KuhlaʼNapo cleaning pipeline (`build_df_pivot()`), and the daily build. |
+| This repository, shared by both views | Site and sensor metadata, survey values, colors, map layers, the KuhlaʼNapo cleaning pipeline (`build_df_pivot()`), and the scheduled build. |
 | Public page only | Downsampling for display, window presets, page code, captions (text drafted in plan.md for Land Trust review). |
 | Shiny app only | Its existing UI and the simplified data loader. |
 
@@ -139,10 +139,10 @@ The old and new pipelines run in parallel until the Shiny app has switched to re
 ## Flagged concerns
 1. **Fixed embed height.** The page can adapt to the Wix box's width, but the box height is set in the Wix editor (separately for desktop and mobile), and nothing inside the embed can change it. It's also unconfirmed whether the Land Trust's editor (classic Wix or Wix Studio) allows a percentage-width box. *Owner:* FlowWest and the Land Trust's page editor. *Options:* agreed fixed heights (assumed), or the custom element if the Land Trust already meets its requirements. *Resolved (2026-12-16):* fixed heights are fine, since the page is closer to an interactive figure than a full app. Agreeing the desktop and mobile heights with the Land Trust's page editor is still a task before go-live.
 2. **Wet/dry window rule.** The thresholds in R11 and R12 (30 days, depth > 0, 12 months) are proposals. *Owner:* product owner. *Resolved (2026-12-16):* keep as proposed.
-3. **Daily piezometer fetches.** `UPDATE_PIEZOMETERS` is currently `FALSE`. Butte Creek also fetches its manual trolls by hand, but partly because it then refits its groundwater models, and KuhlaʼNapo has none. The remaining risk is run time if the rhydrovu `startTime` fix doesn't hold for PZ-B3 and PZ-C3, so a full daily run should be timed before the transition. *Owner:* FlowWest (Skyler). *Options:* fetch daily (recommended), or fetch piezometers only on manual runs (R23). *Resolved (2026-12-16):* fetch daily; time a full daily run before the transition.
+3. **Piezometer fetches on every run.** `UPDATE_PIEZOMETERS` is currently `FALSE`. Butte Creek also fetches its manual trolls by hand, but partly because it then refits its groundwater models, and KuhlaʼNapo has none. The remaining risk is run time if the rhydrovu `startTime` fix doesn't hold for PZ-B3 and PZ-C3, so a full run should be timed before the transition. *Owner:* FlowWest (Skyler). *Options:* fetch daily (recommended), or fetch piezometers only on manual runs (R23). *Resolved (2026-12-16):* fetch daily; time a full daily run before the transition.
 4. **Retiring the `data` branch.** Deleting the branch stops new clones from downloading its 1.9 GB, but it can't be undone. GitHub may keep the objects until its own cleanup runs, and existing clones keep their copies. *Owner:* FlowWest. *Options:* delete the branch after the transition (recommended), or freeze it as an archive. A third option, suggested in review: rename this repository to `kuhlanapo-gage-dashboard-old`, then create a new `kuhlanapo-gage-dashboard` from main. The Pages URL keeps its current address (`flowwest.github.io/kuhlanapo-gage-dashboard/`), and the old repository and its `data` branch stay intact as the archive, so nothing running today is disrupted during the transition. The costs: the new repository needs the workflows, secrets, and Pages setting recreated; the deployed Shiny app reads its data from raw URLs under the current repository name, so it must be redeployed pointing at the new release assets before the new repository takes the name (GitHub redirects the old name only until another repository reuses it); and existing links and clones of the old name stop redirecting at that point. Open issues and pull requests stay with the old repository. *Resolved (2026-12-16):* delete the branch after the transition, as the last step, with explicit approval at that point.
 5. **Retiring the existing map app.** After go-live, `kuulanapo-restoration-map.vercel.app` is no longer embedded. *Owner:* product owner. *Options:* take it down, or leave it up. *Resolved (2026-12-16):* take it down after go-live.
-6. **Cleaning changes take effect at the next run.** Changes to cleaning code or survey values reach the Shiny app after the next daily or manual run, not on app restart, and the app depends on the build succeeding. *Owner:* FlowWest engineering. Probably acceptable, with the manual run (R23) documented. *Resolved (2026-12-16):* accepted.
+6. **Cleaning changes take effect at the next run.** Changes to cleaning code or survey values reach the Shiny app after the next scheduled or manual run, not on app restart, and the app depends on the build succeeding. *Owner:* FlowWest engineering. Probably acceptable, with the manual run (R23) documented. *Resolved (2026-12-16):* accepted.
 7. **Time window presets go beyond the intent.** intent.md puts plot options beyond each plot's default view out of scope. Review of this spec found that a visitor can't look back at a different season without some control, so R13 adds a set of window presets. *Owner:* product owner. *Options:* keep the presets (recommended, small cost), or drop them and keep the default view only, which would also simplify the extracts. *Resolved (2026-12-16):* keep the presets.
 8. **Overwritten release assets can publish a bad dataset with no way back.** Each run replaces the data assets, so one successful run with bad output (an API returning partial data, a cleaning bug) would replace the good files in the Shiny app and the page. R29 only covers failed runs. *Owner:* FlowWest engineering. *Options:* (a) validate first, then publish. The build writes to a staging release, runs the R34 checks, and only then promotes the files to `data-latest`, first moving the old ones to `data-previous` (recommended: about 25 MB extra, and restoring is a copy); (b) also keep dated copies for a few weeks, which allows a longer look-back but takes more upkeep; (c) accept the risk and rely on a full re-fetch, as today's design assumes. Whether a re-fetch alone would recover the data is unchecked, since the manually downloaded trolls may not be recoverable from HydroVu. *Resolved (2026-12-16):* three retention layers, written into R35. `data-previous` covers a bad run noticed quickly; 8 weekly snapshots cover one noticed later (piezometer data changes only at field downloads, so problems can go unseen for a week or more); a monthly archive, kept indefinitely, covers slow drift and gives an auditable record. About 25 MB per snapshot, with no total size limit on release assets.
 9. **Scope of R standards adoption.** The repo has no `renv.lock`, `tests/`, `.lintr`, `air.toml`, or pull request CI. The standard allows adopting these in order rather than all at once. *Owner:* FlowWest engineering (Skyler). *Options:* adopt only what this change touches (tests and PR checks for new code, R40; recommended), or also add `renv`, lintr, and Air for the whole repo now, which is a bigger and separate change. *Resolved (2026-12-16):* adopt only what this change touches.

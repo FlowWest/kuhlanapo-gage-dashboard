@@ -1,4 +1,4 @@
-# The daily fetch helpers (pipeline/fetch.R): per-location errors are logged and
+# The fetch helpers (pipeline/fetch.R): per-location errors are logged and
 # counted, a failed run exits non-zero, requests have timeouts, and downloads of
 # the release assets retry (replacing an asset leaves a moment where it is a 404;
 # see docs/data-pipeline.md). No network: HTTP is injected or mocked.
@@ -101,7 +101,7 @@ test_that("the HydroVu script exits non-zero, and writes nothing, without creden
     c(HYDROVU_CLIENT_ID = "", HYDROVU_CLIENT_SECRET = "", PUBLISH_DIR = out),
     withr::with_dir(root,
       # --no-environ: ignore a developer's .Renviron, which holds real credentials
-      suppressWarnings(system2(rscript, c("--no-environ", "scripts/daily_fetch_hydrovu.R"),
+      suppressWarnings(system2(rscript, c("--no-environ", "scripts/fetch_data_hydrovu.R"),
                                stdout = TRUE, stderr = TRUE))))
   expect_equal(attr(res, "status"), 1L)
   expect_true(any(grepl("HYDROVU_CLIENT_ID and HYDROVU_CLIENT_SECRET must be set", res)))
@@ -205,7 +205,7 @@ test_that("each retry is logged as a warning", {
 
 # ---- HydroVu: which locations, and what columns the readings get -----------
 
-test_that("the daily fetch covers every gage and piezometer, not only the gages", {
+test_that("the fetch covers every gage and piezometer, not only the gages", {
   locs <- tibble(location_id = c("1", "2", "3", "4"),
                  name = c("2025SGMC01", "2025PZB03", "2025PZC03", "not-ours"))
   sel <- select_hydrovu_locations(locs)

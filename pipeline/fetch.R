@@ -1,4 +1,4 @@
-# Helpers for the daily fetch scripts (scripts/daily_fetch_*.R): logging,
+# Helpers for the fetch scripts (scripts/fetch_data_*.R): logging,
 # timeouts, per-location failure counting, exit codes, retrying downloads of the
 # release assets, and the USGS lake-level request. Needs dplyr and lubridate
 # loaded; the HydroVu helpers need global.R (`sensors`) sourced first.
@@ -148,7 +148,7 @@ download_release_asset <- function(url, dest, tries = 4L, wait = 5,
 # ---- HydroVu ----------------------------------------------------------------
 
 # Every gage and piezometer. (The old script fetched piezometers only when a
-# flag was switched on; they are fetched daily now.)
+# flag was switched on; they are fetched on every run now.)
 select_hydrovu_locations <- function(locs) {
   locs |>
     dplyr::filter(name %in% sensors$name) |>

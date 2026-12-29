@@ -1,6 +1,6 @@
-# scripts/daily_fetch_hydrovu.R
+# scripts/fetch_data_hydrovu.R
 #
-# Daily HydroVu fetch for the lightweight public data view. Downloads the stored
+# HydroVu fetch for the lightweight public data view. Downloads the stored
 # raw file from the `data-latest` release, appends what HydroVu has since the last
 # reading (every gage and piezometer), and leaves the result in PUBLISH_DIR for
 # scripts/publish_data.sh to validate and publish. It writes nothing else: not

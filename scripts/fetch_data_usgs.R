@@ -1,6 +1,6 @@
-# scripts/daily_fetch_usgs_lake_level.R
+# scripts/fetch_data_usgs.R
 #
-# Daily USGS lake-level fetch (site 11450000, Clear Lake at Lakeport) for the
+# USGS lake-level fetch (site 11450000, Clear Lake at Lakeport) for the
 # lightweight public data view. Downloads the stored file from the `data-latest`
 # release, appends what USGS has since two days before the newest stored reading
 # (new values replace provisional ones), and leaves the result in PUBLISH_DIR for
@@ -11,7 +11,7 @@
 # Exit status: non-zero if the request fails or there is no stored file to extend.
 #
 # Environment: PUBLISH_DIR, DATA_BASE_URL and FETCH_FRESH as in
-# daily_fetch_hydrovu.R; API_USGS_PAT is optional and raises the rate limit
+# fetch_data_hydrovu.R; API_USGS_PAT is optional and raises the rate limit
 # (https://api.waterdata.usgs.gov/signup/).
 suppressPackageStartupMessages({
   library(dplyr)
