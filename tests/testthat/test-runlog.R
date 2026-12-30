@@ -205,6 +205,24 @@ test_that("the summary's HydroVu date is the newest gage reading, not a piezomet
   expect_equal(s$latest_hydrovu, format(lubridate::with_tz(gage_max, "America/Los_Angeles"), "%Y-%m-%d %H:%M"))
 })
 
+test_that("a dry stream is not mistaken for missing data: the date follows readings, not their values", {
+  d <- fixture_dirs()
+  raw <- readRDS(file.path(d$publish, "gage_data.rds"))
+  gage <- raw$category != "Piezometer"
+  last_days <- raw$timestamp > max(raw$timestamp[gage]) - 3 * 86400
+  # a dry channel: the loggers keep reporting, with depth and pressure at zero
+  dry <- gage & last_days & raw$parameter_name %in% c("Depth", "Pressure")
+  raw$value[dry] <- 0
+  saveRDS(raw, file.path(d$publish, "gage_data.rds"))
+  r <- run_build(d$publish, d$run, env = c(BUILD_FIRST_RUN = "true"))
+  expect_equal(r$status, 0L, info = paste(r$out, collapse = "\n"))
+  s <- read_run_summary(file.path(d$run, "run_summary.json"))
+  gage_max <- max(raw$timestamp[gage])
+  expect_equal(s$latest_hydrovu, format(lubridate::with_tz(gage_max, "America/Los_Angeles"), "%Y-%m-%d %H:%M"))
+  source(test_path("../../pipeline/freshness.R"), local = TRUE)
+  expect_equal(check_freshness(s, now = gage_max + 3600, max_age_h = c(hydrovu = 24)), character())
+})
+
 precip_fixture <- function(n = 48) {
   ts <- as.POSIXct("2026-07-20 00:00:00", tz = "UTC") + 3600 * (seq_len(n) - 1)
   tibble::tibble(site = rep(c("KPD", "UMC"), each = n), timestamp_utc = rep(ts, 2),
@@ -219,6 +237,16 @@ test_that("a precipitation file in the publish directory is checked and goes in 
   expect_equal(r$status, 0L, info = paste(r$out, collapse = "\n"))
   s <- read_run_summary(file.path(d$run, "run_summary.json"))
   expect_equal(s$rows_precip, 96L)
+  expect_match(s$latest_nldas, "^2026-07-2[01] ")
+})
+
+test_that("a rainless spell is not mistaken for missing data: the NLDAS date follows the hours, not the rain", {
+  d <- fixture_dirs()
+  p <- precip_fixture(); p$precip_mm <- 0; p$precip_in <- 0
+  saveRDS(p, file.path(d$publish, "precip_ts.rds"))
+  r <- run_build(d$publish, d$run, env = c(BUILD_FIRST_RUN = "true"))
+  expect_equal(r$status, 0L, info = paste(r$out, collapse = "\n"))
+  s <- read_run_summary(file.path(d$run, "run_summary.json"))
   expect_match(s$latest_nldas, "^2026-07-2[01] ")
 })
 

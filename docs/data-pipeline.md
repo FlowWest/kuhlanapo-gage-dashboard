@@ -100,6 +100,10 @@ source that has fallen too far behind. The limits are in `pipeline/freshness.R`:
 | USGS lake level | 24 hours |
 | NLDAS rainfall | 10 days |
 
+The age is the time of the newest reading, never its value. A dry stream (depth and pressure
+at zero, loggers still reporting) and a week without rain (NLDAS hours with zero rainfall) are
+current data, not stale data. Only readings that stop arriving make a source stale.
+
 The data is published first, then the run is failed, so a stalled source shows up as a red
 run (and GitHub's standard failed-workflow email, to whoever last edited the workflow's `cron`
 lines, if they have Actions notifications on) without holding back the good data.
