@@ -111,6 +111,8 @@ test_that("an empty download counts as a failure and is retried", {
 
 # ---- the cache -----------------------------------------------------------------
 
+same_path <- function(a, b) expect_equal(normalizePath(a, winslash = "/"), normalizePath(b, winslash = "/"))
+
 now <- as.POSIXct("2026-12-30 12:00:00", tz = "UTC")
 cache_file <- function(age_h, dir = withr::local_tempdir(.local_envir = parent.frame()), name = "f.rds") {
   f <- file.path(dir, name)
@@ -133,7 +135,7 @@ test_that("a fresh cache is used without downloading", {
   f <- cache_file(0.5)
   d <- fake_download(list("ok"))
   got <- get_published_file(basename(f), dirname(f), base_url = "u", now = now, download = d$fn)
-  expect_equal(got, f)
+  same_path(got, f)
   expect_equal(d$calls(), 0L)
 })
 
@@ -142,7 +144,7 @@ test_that("a stale cache is replaced by a download", {
   d <- fake_download(list("ok"), content = "fresh")
   got <- get_published_file(basename(f), dirname(f), base_url = "u", now = now, download = d$fn,
                             sleep = function(s) NULL)
-  expect_equal(got, f)
+  same_path(got, f)
   expect_equal(readLines(f), "fresh")
 })
 
@@ -160,7 +162,7 @@ test_that("if refreshing a stale cache fails, the stale file is served instead o
     got <- get_published_file(basename(f), dirname(f), base_url = "u", now = now, download = d$fn,
                               tries = 2L, sleep = function(s) NULL),
     "stale|older|serving", ignore.case = TRUE)
-  expect_equal(got, f)
+  same_path(got, f)
   expect_equal(readLines(f), "cached")
 })
 
@@ -179,8 +181,8 @@ test_that("with no cache and no download, a required file is an error and an opt
 test_that("offline mode (FORCE_LOCAL) never downloads", {
   d <- fake_download(list("ok"))
   stale <- cache_file(100)
-  expect_equal(get_published_file(basename(stale), dirname(stale), base_url = "u", now = now,
-                                  download = d$fn, offline = TRUE), stale)
+  same_path(get_published_file(basename(stale), dirname(stale), base_url = "u", now = now,
+                               download = d$fn, offline = TRUE), stale)
   expect_null(get_published_file("absent.rds", dirname(stale), base_url = "u", now = now,
                                  download = d$fn, offline = TRUE, required = FALSE))
   expect_equal(d$calls(), 0L)
