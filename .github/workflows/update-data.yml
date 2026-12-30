@@ -1,0 +1,148 @@
+name: Update data
+
+# The scheduled run of the lightweight data view: fetch HydroVu and USGS, check and
+# clean the data, and publish it as GitHub release assets. Three runs a day, ten
+# minutes after the vulinks upload to HydroVu at 00:00, 08:00 and 16:00 Pacific time.
+# (The page deploy is added by T19.) The old workflows keep feeding the `data` branch
+# for the deployed app until the transition; this one never writes to it.
+#
+# Actions are pinned by commit SHA (the tag is in the comment); Dependabot proposes
+# updates (.github/dependabot.yml). Notes in docs/data-pipeline.md.
+
+on:
+  schedule:
+    # GitHub cron is UTC. Each Pacific time gets a PST and a PDT entry; the `gate` job
+    # lets through only the one that is 00, 08 or 16 o'clock in Pacific time.
+    - cron: "10 8 * * *"    # 00:10 PST
+    - cron: "10 7 * * *"    # 00:10 PDT
+    - cron: "10 16 * * *"   # 08:10 PST
+    - cron: "10 15 * * *"   # 08:10 PDT
+    - cron: "10 0 * * *"    # 16:10 PST
+    - cron: "10 23 * * *"   # 16:10 PDT
+  workflow_dispatch:
+    inputs:
+      release_prefix:
+        description: 'Release tag prefix. "data" is the real data; use a scratch prefix (for example "scratch") to try a run without touching it.'
+        type: string
+        default: data
+      first_run:
+        description: "Skip the comparison with the previous cleaned file. Only for the run that creates it."
+        type: boolean
+        default: false
+
+# Read-only by default; the update job asks for more.
+permissions:
+  contents: read
+
+# One run at a time, whether scheduled or by hand. A run that is waiting is not cancelled.
+concurrency:
+  group: update-data
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      run: ${{ steps.pt.outputs.run }}
+    steps:
+      - name: Is it a run time in Pacific time?
+        id: pt
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          PT_HOUR=$(TZ=America/Los_Angeles date +%H)
+          if [ "$EVENT" != "schedule" ] || [ "$PT_HOUR" = "00" ] || [ "$PT_HOUR" = "08" ] || [ "$PT_HOUR" = "16" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "It is hour $PT_HOUR in Pacific time; this is the other half of the PST/PDT pair. Skipping."
+          fi
+
+  update:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: hydrovu          # holds HYDROVU_CLIENT_ID and HYDROVU_CLIENT_SECRET
+    permissions:
+      contents: write             # release assets and the `logs` branch
+    env:
+      PREFIX: ${{ inputs.release_prefix || 'data' }}
+      PUBLISH_DIR: publish
+      RUN_DIR: run
+    steps:
+      - name: Check the release prefix
+        run: |
+          [[ "$PREFIX" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "release_prefix may only contain letters, digits, - and _"; exit 1; }
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: r-lib/actions/setup-r@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2
+
+      - name: Install system libraries
+        run: sudo apt-get install -y libcurl4-openssl-dev
+
+      - uses: r-lib/actions/setup-r-dependencies@1e03434f9fdf4224c0fdecbfa86c12cc9505979a # v2
+        with:
+          packages: |
+            any::tidyverse
+            any::janitor
+            any::RColorBrewer
+            any::colorspace
+            any::data.table
+            any::here
+            any::logger
+            any::httr
+            any::httr2
+            any::jsonlite
+            github::FlowWest/rhydrovu@lightweight-public-data-view
+
+      # Each step below fails the run on any error, and a failed step skips the ones
+      # after it, so nothing is published unless fetch, build and its checks all pass.
+      - name: Fetch HydroVu
+        env:
+          HYDROVU_CLIENT_ID: ${{ secrets.HYDROVU_CLIENT_ID }}
+          HYDROVU_CLIENT_SECRET: ${{ secrets.HYDROVU_CLIENT_SECRET }}
+          DATA_BASE_URL: https://github.com/${{ github.repository }}/releases/download/${{ env.PREFIX }}-latest
+        run: Rscript scripts/fetch_data_hydrovu.R
+
+      - name: Fetch USGS lake level
+        env:
+          API_USGS_PAT: ${{ secrets.API_USGS_PAT }}
+          DATA_BASE_URL: https://github.com/${{ github.repository }}/releases/download/${{ env.PREFIX }}-latest
+        run: Rscript scripts/fetch_data_usgs.R
+
+      - name: Check and clean
+        env:
+          DATA_BASE_URL: https://github.com/${{ github.repository }}/releases/download/${{ env.PREFIX }}-latest
+          BUILD_FIRST_RUN: ${{ inputs.first_run && 'true' || 'false' }}
+        run: Rscript scripts/build_data.R
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG_PREFIX: ${{ env.PREFIX }}
+        shell: bash          # explicit, so the pipe below runs with pipefail
+        run: bash scripts/publish_data.sh publish --dir "$PUBLISH_DIR" | tee publish_result.txt
+
+      # Run history (R42), on success and on failure, for the real data only.
+      - name: Append the run to the log
+        if: always() && env.PREFIX == 'data'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_STATUS: ${{ job.status == 'success' && 'OK' || 'FAIL' }}
+          RUN_ID: ${{ github.run_id }}
+          PUBLISH_LOG: publish_result.txt
+        run: |
+          set -euo pipefail
+          if command -v Rscript >/dev/null; then
+            LINE=$(Rscript scripts/run_line.R)
+          else
+            LINE="$(TZ=America/Los_Angeles date '+%Y-%m-%d %H:%M %Z') | run $RUN_ID | $RUN_STATUS | (no details: R was not available)"
+          fi
+          bash scripts/append_log.sh "$LINE"
