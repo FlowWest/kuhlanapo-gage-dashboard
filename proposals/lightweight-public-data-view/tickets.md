@@ -101,7 +101,9 @@ Branch: `t12-scheduled-workflow`. Depends on: T10, T11, T02. Requirements: R22, 
 
 Scope: `update-data.yml`, run three times a day at 00:10, 08:10 and 16:10 PT (ten minutes after the vulink uploads at 00:00, 08:00 and 16:00), with a PST and a PDT cron for each (six crons) plus a PT-hour check (hours 00, 08 and 16), `workflow_dispatch`, one concurrency group, minimal permissions, pinned actions. Start as manual-only, then enable the schedule. The old workflows keep running meanwhile. Failure notification uses GitHub's standard failed-workflow notifications (R30), so no custom notifier; confirm the person who last edited the cron has Actions notifications enabled. Run log (R42): a final step appends one line per run (time in PT, run ID, OK/FAIL, latest reading date per source, row counts, snapshot written) to `log.txt` on an orphan `logs` branch and commits it, whether the run passed or failed. The workflow creates the `logs` branch if it doesn't exist, and creates the `data-archive` release if it doesn't exist (the archive itself is release assets, not a branch). This is run history only. GitHub disabling the schedule after 60 days of repo inactivity is a known issue not addressed here (spec Out of scope); document the fix in `docs/data-pipeline.md`: commit a change to the workflow's `cron` line to reactivate it.
 
-Done when: a manual run succeeds; a forced failure leaves published data untouched and sends a GitHub failure notification.
+Added after review (branch `t12b-nldas-and-partial-failure`, same ticket): (1) NLDAS joins the workflow as a job of its own (`scripts/fetch_data_earthdata.R`, `pipeline/nldas.R`, ported from the `data` branch's script, which is the one that runs), handing `precip_ts.rds` to the publishing job; the pipeline serves the Shiny app as well as the page, and the app needs precipitation. (2) Fetches degrade instead of failing: unavailable new data (failed locations, an API down, NLDAS not yet posted) keeps the stored data, is noted in the run log, and does not hold back the other sources; the run goes red only when a source's newest reading is older than its limit (24 h HydroVu gages and USGS, 10 days NLDAS), checked after publishing (`pipeline/freshness.R`).
+
+Done when: a manual run succeeds; a forced failure leaves published data untouched and sends a GitHub failure notification; a source that is unavailable does not fail the run or stop the others publishing, and a source past its freshness limit fails it.
 
 ## T13: Page: scaffold, data loading, error state, embed layout
 Branch: `t13-page-scaffold`. Depends on: T09. Requirements: R17, R19, R20, R21.
@@ -156,7 +158,7 @@ Scope: replace the cache and merge logic in `app.R` with download and cache of o
 ## T21: NLDAS publishes to a release asset, then production Shiny deploy
 Branch: `t21-nldas-and-prod`. Depends on: T20. Requirements: R27.
 
-Needs the owner's explicit approval before the production deploy. NLDAS uploads only its own asset and never touches promotion or `data-previous`. The release-asset NLDAS script and workflow are new files (`fetch_data_earthdata.R`, `nldas_release.yml`); the existing NLDAS script and workflow keep feeding the `data` branch, unedited, until T22.
+Needs the owner's explicit approval before the production deploy. The NLDAS fetch moved into T12's workflow (a job of `update-data.yml`, so there is one writer; `fetch_data_earthdata.R`), so what is left here is making sure the Shiny app's precipitation comes from `data-latest` and the production deploy. The existing NLDAS script and workflow keep feeding the `data` branch, unedited, until T22.
 
 ## T22: Land Trust preview, embed swap and retirement of the old pipeline
 Branch: `t22-transition`. Depends on: T19, T21. Requirements: R19, spec Transition.

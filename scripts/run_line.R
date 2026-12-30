@@ -8,6 +8,7 @@
 # (a file holding publish_data.sh's output, if it ran).
 suppressPackageStartupMessages(library(lubridate))
 source(here::here("pipeline/runlog.R"))
+source(here::here("pipeline/fetch.R"))   # read_run_notes()
 
 line <- tryCatch({
   status  <- Sys.getenv("RUN_STATUS", "FAIL")
@@ -16,7 +17,8 @@ line <- tryCatch({
   format_run_line(
     Sys.time(), Sys.getenv("RUN_ID", "unknown"), if (status == "OK") "OK" else "FAIL",
     read_run_summary(file.path(Sys.getenv("RUN_DIR", "run"), "run_summary.json")),
-    snapshot = snapshot_from_result(result))
+    snapshot = snapshot_from_result(result),
+    notes = read_run_notes(Sys.getenv("RUN_DIR", "run")))
 }, error = function(e) {
   paste(format(Sys.time(), "%Y-%m-%d %H:%M UTC", tz = "UTC"), "| run", Sys.getenv("RUN_ID", "unknown"),
         "|", if (identical(Sys.getenv("RUN_STATUS"), "OK")) "OK" else "FAIL", "| (no details: ", conditionMessage(e), ")")

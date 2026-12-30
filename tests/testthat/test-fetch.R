@@ -66,9 +66,34 @@ test_that("the summary line gives the count out of the total, and names the loca
   expect_true(any(grepl("INFO", ok) & grepl("0 of 16|all 16", ok)))
 })
 
-test_that("any failed location makes the run exit non-zero", {
-  expect_equal(fetch_exit_status(tibble(location = character(), message = character())), 0L)
-  expect_equal(fetch_exit_status(tibble(location = "x", message = "y")), 1L)
+# Fetches degrade instead of failing: failed locations leave their stored data as it
+# was, the run says so in its notes, and freshness (test-freshness.R) decides when
+# that has gone on too long.
+test_that("failed locations make a note for the run log; none make no note", {
+  expect_null(fetch_note("hydrovu", tibble(location = character(), message = character()), 17))
+  note <- fetch_note("hydrovu", tibble(location = c("A", "B"), message = c("x", "y")), 17)
+  expect_match(note, "^hydrovu: 2 of 17 locations failed")
+  expect_match(note, "A, B")
+})
+
+test_that("a note is added to RUN_DIR/notes.txt and read back, one per line", {
+  d <- withr::local_tempdir()
+  expect_equal(read_run_notes(d), character())
+  add_run_note("hydrovu: 2 of 17 locations failed (A, B)", d)
+  add_run_note("usgs: request failed", d)
+  expect_equal(read_run_notes(d), c("hydrovu: 2 of 17 locations failed (A, B)", "usgs: request failed"))
+  add_run_note("two\nlines", d)
+  expect_length(read_run_notes(d), 3L)
+})
+
+test_that("tolerate_fetch_error passes a value through, and turns an error into a logged note", {
+  d <- withr::local_tempdir()
+  expect_equal(tolerate_fetch_error("usgs", 7L, run_dir = d), 7L)
+  expect_equal(read_run_notes(d), character())
+  lines <- capture_log(res <- tolerate_fetch_error("usgs", stop("API down"), run_dir = d))
+  expect_equal(res, 0L)
+  expect_true(any(grepl("ERROR", lines) & grepl("API down", lines)))
+  expect_match(read_run_notes(d), "^usgs: .*API down")
 })
 
 # ---- exit codes -------------------------------------------------------------
