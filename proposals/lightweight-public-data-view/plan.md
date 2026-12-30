@@ -101,6 +101,10 @@ Steps map to tickets: 1 = T01, T02; 2 = T03–T05; 3 = T06, T07; 4 = T08, T09; 5
 | R19, R20, R21 | Embed the preview in a test page at the Wix heights; block the extract URL and see the error message; DevTools network tab shows no HydroVu, USGS or Shiny calls |
 | R39 | Network tab shows only same-origin scripts, styles and fonts (plus tiles); CSP meta present |
 
+## Possible later (placeholder, not in this change)
+
+- **CNRFC rainfall via Mesonet as an alternative to NLDAS.** The owner may add it as a second precipitation source. Nothing is built or specified yet. When it is taken up, it would be one more `scripts/fetch_data_*.R` writing its own release asset beside the NLDAS one, with the choice of source made in the cleaning step. The fetch layout (one script per source, one asset per source) already leaves room for it.
+
 ## Alternatives considered
 
 - **Moving `build_df_pivot()` into rhydrovu too.** Rejected for now: it is KuhlaʼNapo-specific, and the spec limits the move to the general troll QA functions.
