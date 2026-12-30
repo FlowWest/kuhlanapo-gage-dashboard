@@ -1,0 +1,1 @@
+2026-12-30 10:04 PST | run 52806956412 | OK | hydrovu 2026-12-30 08:00 | usgs 2026-12-30 09:15 | nldas 2026-12-26 04:00 | rows raw 1876664, usgs 37382, precip 18744, cleaned 405833 | snapshot 2026-12-30
