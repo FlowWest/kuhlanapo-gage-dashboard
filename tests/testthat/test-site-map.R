@@ -140,30 +140,29 @@ test_that("malformed GeoJSON is refused", {
 
 # ---- framing and styling ------------------------------------------------------------
 
-test_that("each map is framed on its own markers, with room around them (the preserve is 2 km long, the gages 0.4 km)", {
-  frame <- function(layers) {
-    ok(sprintf("(function(){ var meta = KN.parseMeta(JSON.parse(META_TXT));
-      var geo = {gages: KN.parseGeo(JSON.parse(GAGES)), piezometers: KN.parseGeo(JSON.parse(PIEZOMETERS))};
-      var specs = KN.markerSpecs(meta, geo, %s);
-      return {bounds: KN.mapBounds(specs), specs: specs}; })()", jsonlite::toJSON(layers)))
-  }
-  span <- function(b) c(lat = b$bounds[[2]][[1]] - b$bounds[[1]][[1]], lon = b$bounds[[2]][[2]] - b$bounds[[1]][[2]])
-  for (layers in list("gages", "piezometers", c("gages", "piezometers"))) {
-    b <- frame(layers)
-    sw <- unlist(b$bounds[[1]]); ne <- unlist(b$bounds[[2]])   # [lat, lon]
-    expect_true(sw[1] < ne[1] && sw[2] < ne[2])
-    lats <- vapply(b$specs, function(m) m$lat, 0); lons <- vapply(b$specs, function(m) m$lon, 0)
-    expect_true(all(lats > sw[1] & lats < ne[1] & lons > sw[2] & lons < ne[2]), info = paste(layers, collapse = " "))
-    # padded: strictly more than the markers' own extent
-    expect_gt(ne[1] - sw[1], diff(range(lats)))
-    expect_gt(ne[2] - sw[2], diff(range(lons)))
-  }
-  # the stage map is tighter than the piezometer map, which is tighter than the preserve (0.018 degrees N-S)
-  expect_lt(span(frame("gages"))[["lat"]], span(frame("piezometers"))[["lat"]])
-  expect_lt(span(frame("piezometers"))[["lat"]], 0.018)
-  # one marker alone still gets a sensible window
-  one <- ok("KN.mapBounds([{lat: 39.02, lon: -122.9}])")
-  expect_gt(one[[2]][[1]] - one[[1]][[1]], 0.001)
+test_that("every map starts on the default area of interest: square, holding every marker with room, the preserve's full width", {
+  aoi <- ok("KN.DEFAULT_AOI")
+  sw <- unlist(aoi[[1]]); ne <- unlist(aoi[[2]])               # [lat, lon]
+  expect_true(sw[1] < ne[1] && sw[2] < ne[2])
+
+  # square on the ground (so it fills the square map without extra zoom-out)
+  ns_m <- (ne[1] - sw[1]) * 110540
+  ew_m <- (ne[2] - sw[2]) * 111320 * cos(mean(c(sw[1], ne[1])) * pi / 180)
+  expect_equal(ew_m / ns_m, 1, tolerance = 0.03)
+
+  # every gage and piezometer, with at least 4% of the span to spare on each side for the labels
+  pts <- ok("(function(){ var meta = KN.parseMeta(JSON.parse(META_TXT));
+    var geo = {gages: KN.parseGeo(JSON.parse(GAGES)), piezometers: KN.parseGeo(JSON.parse(PIEZOMETERS))};
+    return KN.markerSpecs(meta, geo, ['gages','piezometers']); })()")
+  lats <- vapply(pts, function(m) m$lat, 0); lons <- vapply(pts, function(m) m$lon, 0)
+  dlat <- ne[1] - sw[1]; dlon <- ne[2] - sw[2]
+  expect_true(all(lats > sw[1] + 0.04 * dlat & lats < ne[1] - 0.04 * dlat))
+  expect_true(all(lons > sw[2] + 0.04 * dlon & lons < ne[2] - 0.04 * dlon))
+
+  # the preserve's full width, and its northern edge
+  poly <- do.call(rbind, lapply(geo_json("boundary.geojson")$features[[1]]$geometry$coordinates[[1]], unlist))
+  expect_lte(sw[2], min(poly[, 1]) + 0.0005); expect_gte(ne[2], max(poly[, 1]) - 0.0005)
+  expect_gte(ne[1], max(poly[, 2]) - 0.0005)
 })
 
 test_that("streams are drawn as a dark casing under a lighter core, heavier for the main channels", {

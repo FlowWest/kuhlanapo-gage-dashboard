@@ -71,14 +71,12 @@
         .addTo(map);
     });
 
-    // frame the markers; the panel is sized by CSS, so refit once the layout is final
-    // and whenever the embed is resized (ignoring a collapsed, zero-size container)
-    var bounds = KN.mapBounds(specs);
+    // frame the default area of interest; the panel is sized by CSS, so refit once the
+    // layout is final and whenever the embed is resized (ignoring a collapsed container)
     function refit() {
       if (el.clientWidth < 40 || el.clientHeight < 40) return;
       map.invalidateSize();
-      // room at the bottom so the tile credit never covers a marker or its label
-      map.fitBounds(bounds, { animate: false, paddingBottomRight: [0, 22] });
+      map.fitBounds(KN.DEFAULT_AOI, { animate: false });
     }
     refit();
     window.setTimeout(refit, 0);

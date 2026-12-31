@@ -45,23 +45,13 @@
     return specs;
   };
 
-  // [[south, west], [north, east]] around the markers with room on every side, so each
-  // map is a key map of its own locations: the preserve is 2 km long, the gages span
-  // 0.4 km, and framing the whole boundary would crowd the markers and their labels.
-  // The boundary and streams are drawn and show where they fall inside the frame.
-  var PAD = 0.18;                    // fraction of the span added on each side
-  var MIN_SPAN = 0.002;              // degrees (about 200 m), so a lone marker is not zoomed to the limit
-  KN.mapBounds = function (specs) {
-    var s = Infinity, w = Infinity, n = -Infinity, e = -Infinity;
-    specs.forEach(function (m) {
-      if (m.lat < s) s = m.lat; if (m.lat > n) n = m.lat;
-      if (m.lon < w) w = m.lon; if (m.lon > e) e = m.lon;
-    });
-    var dLat = Math.max(n - s, MIN_SPAN), dLon = Math.max(e - w, MIN_SPAN);
-    var cLat = (n + s) / 2, cLon = (e + w) / 2;
-    return [[cLat - dLat * (0.5 + PAD), cLon - dLon * (0.5 + PAD)],
-            [cLat + dLat * (0.5 + PAD), cLon + dLon * (0.5 + PAD)]];
-  };
+  // The default area of interest, [[south, west], [north, east]], chosen by the product
+  // owner and used by every page's map so the maps agree. It is square, to fill the square
+  // map: the preserve's full width (west and east edges of the boundary) and the northern
+  // 1.4 km of it, which holds every gage and piezometer with room for their labels. The
+  // boundary and streams are drawn and show where they fall inside it; the preserve is
+  // 2 km long, so the southern tail of the stream runs out of frame.
+  KN.DEFAULT_AOI = [[39.0169, -122.9150], [39.0296, -122.8988]];
 
   // Streams are a dark casing under a lighter core, as in the existing map app, heavier
   // for the main channels so the bifurcation reads at a glance.
