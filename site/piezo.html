@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KuhlaʼNapo: groundwater</title>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="vendor/uplot/uPlot.min.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="vendor/leaflet/leaflet.js" defer></script>
+  <script src="vendor/uplot/uPlot.iife.min.js" defer></script>
+  <script src="data.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<!-- Two-embed layout, piezometer page: controls on the left and a key map on the
+     right in the first row, the plot full width below. -->
+<body data-page="piezo" data-layout="single" data-panels="map groundwater" data-state="loading">
+  <main>
+    <p id="status" role="status">Loading the latest data…</p>
+    <div class="side">
+      <section id="panel-controls" class="panel" aria-label="About this view">
+        <h1>KuhlaʼNapo groundwater</h1>
+      </section>
+      <section id="panel-map" class="panel" aria-label="Map of the piezometers">
+        <div id="map" class="map-canvas"><p class="placeholder">Map</p></div>
+      </section>
+    </div>
+    <div class="plots">
+      <section id="panel-groundwater" class="panel" aria-label="Groundwater elevation and Clear Lake level">
+        <div class="plot-canvas"><p class="placeholder">Groundwater</p></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
