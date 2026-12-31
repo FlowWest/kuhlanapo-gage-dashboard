@@ -38,7 +38,18 @@ Pruning only ever deletes releases whose tag is exactly `data-snapshot-<YYYY-MM-
 script refuses to delete any other release. Replacing an asset takes a moment in which a
 reader could get a 404 for that file. The scripts and the app that read `data-latest` retry
 a failed download a few times, a few seconds apart, so a reader that hits that moment
-simply gets the file on the next try (the fetch scripts do; the Shiny app will in T20).
+simply gets the file on the next try (the fetch scripts and the Shiny app both do).
+
+### How the Shiny app reads it
+
+The app (`pipeline/load_cleaned.R`) downloads `gage_cleaned.rds` and `precip_ts.rds` from
+`data-latest` into `.cache/data/`. A copy older than 2 hours (`APP_CACHE_TTL_S`) is
+downloaded again when a session starts, so a new run's data reaches the app within about 2
+hours of publishing (the runs are 8 hours apart). A failed download is retried four times
+(waiting 5, 10 and 15 seconds); if the refresh still fails the older copy is served, and
+only a first start with no copy at all fails. The precipitation file is optional: without
+it the rainfall layer is skipped. The app shows nothing before the display start,
+2025-12-05 08:00 Pacific, the same start the static page uses.
 
 The script prints `PUBLISH_RESULT promoted=... snapshot=... archive=...`, which the workflow
 writes to the run log. Its tests run against scratch releases named
