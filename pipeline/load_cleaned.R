@@ -2,8 +2,8 @@
 # precipitation file from the `data-latest` release, cached on disk. The app does no
 # cleaning of its own any more; that happens once per run in CI (scripts/build_data.R).
 #
-# Needs global.R and pipeline/clean.R sourced first (DISPLAY_START, SMOOTHED_COLUMNS,
-# use_smoothed()) and dplyr attached. Base R only for the downloads, so the app needs
+# Needs pipeline/display.R sourced first (DISPLAY_START, SMOOTHED_COLUMNS,
+# use_smoothed(); sourcing pipeline/clean.R gives them too) and dplyr attached. Base R only for the downloads, so the app needs
 # no extra packages for it.
 
 DATA_RELEASE_URL <- "https://github.com/FlowWest/kuhlanapo-gage-dashboard/releases/download/data-latest"

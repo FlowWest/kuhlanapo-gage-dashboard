@@ -1,3 +1,4 @@
+clean.R
 fetch.R
 nldas.R
 freshness.R
