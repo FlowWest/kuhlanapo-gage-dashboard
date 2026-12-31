@@ -1,0 +1,160 @@
+# The page's two time-series plots (R3-R6, R9, R11-R13): the pure logic in
+# site/plotdata.js (time windows and presets, the series each plot draws and how,
+# the value axes, hover values), run here in R's V8 against the real metadata and
+# extracts written by pipeline/extracts.R. The uPlot drawing in site/plots.js was
+# checked in headless Chrome.
+
+if (!nzchar(Sys.getenv("CI"))) skip_if_not_installed("V8")
+
+suppressMessages({
+  library(dplyr); library(tidyr); library(lubridate); library(janitor)
+})
+source(test_path("../../global.R"), local = FALSE)
+source(test_path("../../pipeline/clean.R"), local = FALSE)
+source(test_path("../../pipeline/extracts.R"), local = FALSE)
+
+fx <- function(f) readRDS(test_path("fixtures", f))
+cleaned <- build_cleaned(prep_hydrovu(fx("raw_gage_slice.rds")), fx("lake_level_slice.rds"))
+out_dir <- withr::local_tempdir()
+invisible(write_extracts(cleaned, out_dir, generated_at = as.POSIXct("2026-07-26 08:10", tz = "America/Los_Angeles")))
+txt <- function(f) paste(readLines(file.path(out_dir, f), warn = FALSE), collapse = "")
+
+ct <- V8::v8()
+ct$source(test_path("../../site/data.js"))
+ct$source(test_path("../../site/plotdata.js"))
+ct$assign("META_TXT", txt("meta.json"))
+ct$assign("STREAM_TXT", txt("streamgages.json"))
+ct$assign("GW_TXT", txt("groundwater.json"))
+ct$eval("var META = KN.parseMeta(JSON.parse(META_TXT)); var STREAM = KN.parseExtract(JSON.parse(STREAM_TXT)); var GW = KN.parseExtract(JSON.parse(GW_TXT));")
+
+js <- function(expr) {
+  ct$assign("EXPR", expr)
+  ct$eval("(function(){ try { return JSON.stringify({ok: eval(EXPR)}); } catch (e) { return JSON.stringify({err: String(e.message || e), kind: e.kind || null}); } })()") |>
+    jsonlite::fromJSON(simplifyVector = FALSE)
+}
+ok <- function(expr) { r <- js(expr); if (!is.null(r$err)) stop(r$err); r$ok }
+
+meta <- jsonlite::fromJSON(txt("meta.json"), simplifyVector = FALSE)
+epoch <- function(iso) as.numeric(as.POSIXct(sub("([+-]\\d\\d):(\\d\\d)$", "\\1\\2", iso), format = "%Y-%m-%dT%H:%M:%S%z", tz = "UTC"))
+gage_codes  <- c("MC-01", "MC-02", "MC-03")
+piezo_codes <- c("PZ-A1", "PZ-A2", "PZ-A3", "PZ-B1", "PZ-B2", "PZ-B3", "PZ-B4", "PZ-C1", "PZ-C2", "PZ-C3")
+
+# ---- time windows (R11-R13) ----------------------------------------------------
+
+test_that("each plot's default window is the one the metadata gives, ending at its own latest reading", {
+  for (kind in c("streamgages", "groundwater")) {
+    w <- ok(sprintf("KN.windowRange(META, '%s', 'default')", kind))
+    expect_equal(w$start, epoch(meta[[kind]]$windows$default_start), info = kind)
+    expect_equal(w$end,   epoch(meta[[kind]]$windows$end), info = kind)
+    expect_equal(w$end,   epoch(meta[[kind]]$data_through), info = kind)
+    expect_lt(w$start, w$end)
+  }
+})
+
+test_that("the six presets each start where the metadata says and end at that plot's latest reading", {
+  for (kind in c("streamgages", "groundwater")) {
+    for (key in c("1d", "7d", "30d", "12m", "wytd", "all")) {
+      w <- ok(sprintf("KN.windowRange(META, '%s', '%s')", kind, key))
+      expect_equal(w$start, epoch(meta[[kind]]$windows$presets[[key]]), info = paste(kind, key))
+      expect_equal(w$end, epoch(meta[[kind]]$data_through), info = paste(kind, key))
+    }
+  }
+  expect_false(is.null(js("KN.windowRange(META, 'streamgages', 'nonsense')")$err))
+  expect_false(is.null(js("KN.windowRange(META, 'nonsense', 'default')")$err))
+})
+
+test_that("the preset buttons are the six in order, labelled for the public, with the default window's one pressed", {
+  b <- ok("KN.presetButtons(META, 'streamgages')")
+  expect_equal(vapply(b, function(x) x$key, ""), c("1d", "7d", "30d", "12m", "wytd", "all"))
+  expect_equal(vapply(b, function(x) x$label, ""), c("1d", "7d", "30d", "12m", "Water year", "All data"))
+  expect_true(all(nzchar(vapply(b, function(x) x$title, ""))))
+  expect_equal(vapply(b, function(x) x$title, "")[5:6], c("Water Year to Date", "All Data"))
+  expect_lte(sum(vapply(b, function(x) isTRUE(x$active), TRUE)), 1)
+
+  # a default that is the 30-day window presses 30d; one that matches no preset presses none
+  p30 <- ok("(function(){ var m = JSON.parse(JSON.stringify(META)); m.streamgages.windows.default_start = m.streamgages.windows.presets['30d'];
+    return KN.presetButtons(m, 'streamgages').filter(function(x){return x.active;}).map(function(x){return x.key;}); })()")
+  expect_equal(unlist(p30), "30d")
+  none <- ok("(function(){ var m = JSON.parse(JSON.stringify(META)); m.streamgages.windows.default_start = '2020-01-01T00:00:00-08:00';
+    return KN.presetButtons(m, 'streamgages').filter(function(x){return x.active;}).length; })()")
+  expect_equal(none, 0)
+})
+
+# ---- what each plot draws (R3-R5) -----------------------------------------------
+
+test_that("the streamgage plot has the 3 gages in the metadata's order with their own colours, depth in feet", {
+  p <- ok("KN.plotSpec(META, STREAM, 'streamgages')")
+  expect_equal(vapply(p$series, function(s) s$code, ""), gage_codes)
+  colors <- c(site_colors, piezo_colors)
+  for (s in p$series) expect_equal(tolower(s$color), tolower(unname(colors[s$code])), info = s$code)
+  expect_length(p$data, 1 + 3)                       # times, then one array per gage
+  expect_equal(length(p$data[[1]]), length(p$data[[2]]))
+  expect_match(p$axes$left, "Depth \\(ft\\)")
+  expect_null(p$axes$right)
+})
+
+test_that("the groundwater plot has the 10 piezometers then the lake level, on NAVD88 with a Rumsey axis on the right", {
+  p <- ok("KN.plotSpec(META, GW, 'groundwater')")
+  codes <- vapply(p$series, function(s) s$code, "")
+  expect_equal(codes, c(piezo_codes, "lake_level"))
+  lake <- p$series[[11]]
+  expect_match(lake$label, "Clear Lake")
+  expect_true(isTRUE(lake$fill))                      # the lake level is a band
+  expect_false(any(vapply(p$series[1:10], function(s) isTRUE(s$fill), TRUE)))
+  expect_match(p$axes$left, "NAVD88")
+  expect_match(p$axes$right, "Rumsey")
+})
+
+test_that("gaps stay gaps: nulls are kept and no series is drawn across them (R5)", {
+  p <- ok("(function(){ var x = {t: [1,2,3,4], series: {'MC-01': [1,null,null,2], 'MC-02': [0,0,0,0], 'MC-03': [null,null,null,null]}};
+    return KN.plotSpec(META, KN.parseExtract(x), 'streamgages'); })()")
+  expect_null(p$data[[2]][[2]]); expect_null(p$data[[2]][[3]])
+  expect_true(all(vapply(p$series, function(s) identical(s$spanGaps, FALSE), TRUE)))
+  expect_true(all(vapply(p$series, function(s) identical(s$points, FALSE), TRUE)))   # no dots, just lines
+  # dry is zero and stays zero, not a gap
+  expect_equal(unlist(p$data[[3]]), c(0, 0, 0, 0))
+})
+
+test_that("an extract missing a location the metadata lists is refused rather than drawn short", {
+  r <- js("(function(){ var x = JSON.parse(STREAM_TXT); delete x.series['MC-02']; return KN.plotSpec(META, KN.parseExtract(x), 'streamgages'); })()")
+  expect_equal(r$kind, "format")
+})
+
+# ---- value axes -------------------------------------------------------------------------
+
+test_that("the depth axis starts at zero and always has room above the highest value", {
+  expect_equal(unlist(ok("KN.depthRange(0, 0)")), c(0, 0.5))
+  r <- unlist(ok("KN.depthRange(0, 4)")); expect_equal(r[1], 0); expect_gt(r[2], 4)
+  r <- unlist(ok("KN.depthRange(null, null)")); expect_equal(r, c(0, 0.5))
+  r <- unlist(ok("KN.depthRange(0, 0.1)")); expect_equal(r, c(0, 0.5))
+})
+
+test_that("Rumsey elevation is NAVD88 minus the datum offset, and back", {
+  expect_equal(ok("KN.toRumsey(META, 1320.74)"), 0)
+  expect_equal(ok("KN.toRumsey(META, 1328.3)"), 1328.3 - 1320.74, tolerance = 1e-9)
+  expect_equal(ok("KN.fromRumsey(META, KN.toRumsey(META, 1325.5))"), 1325.5, tolerance = 1e-9)
+})
+
+# ---- hovering ---------------------------------------------------------------------------
+
+test_that("the hover finds the nearest reading, including at the ends and with no data", {
+  expect_equal(ok("KN.nearestIndex([10, 20, 30, 40], 20)"), 1)
+  expect_equal(ok("KN.nearestIndex([10, 20, 30, 40], 24)"), 1)
+  expect_equal(ok("KN.nearestIndex([10, 20, 30, 40], 26)"), 2)
+  expect_equal(ok("KN.nearestIndex([10, 20, 30, 40], -5)"), 0)
+  expect_equal(ok("KN.nearestIndex([10, 20, 30, 40], 99)"), 3)
+  expect_null(ok("KN.nearestIndex([], 5)"))
+})
+
+test_that("the hover rows give each location's code, colour and value to 2 decimals, or 'no data' for a gap", {
+  rows <- ok("(function(){ var x = {t: [1,2], series: {'MC-01': [1.234, null], 'MC-02': [0, 0.005], 'MC-03': [2, 3]}};
+    var p = KN.plotSpec(META, KN.parseExtract(x), 'streamgages');
+    return {first: KN.tooltipRows(p, 0), second: KN.tooltipRows(p, 1)}; })()")
+  expect_equal(vapply(rows$first, function(r) r$code, ""), gage_codes)
+  expect_equal(vapply(rows$first, function(r) r$text, ""), c("1.23 ft", "0.00 ft", "2.00 ft"))
+  expect_equal(vapply(rows$second, function(r) r$text, "")[1], "no data")
+  expect_true(all(grepl("^#", vapply(rows$first, function(r) r$color, ""))))
+  gw <- ok("(function(){ var p = KN.plotSpec(META, GW, 'groundwater'); return KN.tooltipRows(p, 0); })()")
+  expect_equal(length(gw), 11)
+  expect_match(gw[[11]]$text, "ft NAVD88|no data")
+})
