@@ -1,0 +1,173 @@
+/* Layouts for the three pages. The page fills its embed box (Wix fixes the iframe
+   height, so nothing here depends on the content's own height), and adapts to width:
+   - combined: one square map with both plots; the controls and map on the left, the
+     two plots stacked on the right; one column when narrow.
+   - single (stage, piezo): the first row has the controls on the left and a square
+     key map on the right, the plot full width below; the controls stack above the
+     map when narrow. */
+
+:root {
+  --ink: #1f2933;
+  --muted: #5f6b76;
+  --line: #d9dee3;
+  --gap: 8px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: var(--ink);
+  background: #fff;
+}
+
+main {
+  position: relative;
+  display: grid;
+  height: 100%;
+  min-height: 0;
+  padding: var(--gap);
+  gap: var(--gap);
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.1rem;
+  line-height: 1.25;
+}
+
+.panel {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  overflow: hidden;
+}
+
+#panel-controls { padding: 10px 12px; }
+
+.map-canvas, .plot-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.placeholder {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  margin: 0;
+  color: var(--muted);
+}
+
+/* ---- loading and error states ---- */
+
+/* loading: a small note at the bottom while the panels are dimmed */
+#status {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  margin: 0;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--muted);
+  white-space: nowrap;
+}
+#status[hidden] { display: none; }
+
+body[data-state="loading"] .panel { opacity: 0.55; }
+
+/* error: the plots and map are replaced by the one short message (R20) */
+/* (the html prefix and [data-layout] keep these above the layout rules, narrow ones included) */
+html body[data-state="error"][data-layout] main > .side,
+html body[data-state="error"][data-layout] main > .plots { display: none; }
+html body[data-state="error"][data-layout] main {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  text-align: center;
+}
+html body[data-state="error"][data-layout] #status {
+  position: static;
+  transform: none;
+  max-width: 32em;
+  padding: 0;
+  border: 0;
+  font-size: 1.1rem;
+  white-space: normal;
+  color: var(--ink);
+}
+
+/* ---- combined: controls and map on the left, plots stacked on the right ---- */
+
+body[data-layout="combined"] main {
+  grid-template-columns: minmax(260px, 40%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+body[data-layout="combined"] .side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-height: 0;
+}
+body[data-layout="combined"] #panel-map {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  flex: none;
+}
+body[data-layout="combined"] .plots {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: var(--gap);
+  min-height: 0;
+}
+
+/* ---- single: controls left, key map right, plot below ---- */
+
+body[data-layout="single"] main {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+body[data-layout="single"] .side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--gap);
+}
+body[data-layout="single"] #panel-map {
+  height: clamp(200px, 42vh, 340px);
+  aspect-ratio: 1 / 1;
+}
+body[data-layout="single"] .plots {
+  display: grid;
+  min-height: 0;
+}
+body[data-layout="single"] .plots .panel { min-height: 180px; }
+
+/* ---- narrow: one column ---- */
+
+@media (max-width: 640px) {
+  body[data-layout="combined"] main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  body[data-layout="combined"] .plots { min-height: 320px; }
+
+  body[data-layout="single"] .side {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body[data-layout="single"] #panel-map {
+    width: min(100%, 46vh);
+    height: auto;
+    margin-inline: auto;
+  }
+}

@@ -42,6 +42,7 @@ jobs:
             any::httr
             any::httr2
             any::jsonlite
+            any::V8
             github::FlowWest/rhydrovu@lightweight-public-data-view
 
       - name: Run tests
