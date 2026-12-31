@@ -110,7 +110,7 @@ Branch: `t13-page-scaffold`. Depends on: T09. Requirements: R17, R19, R20, R21.
 
 Tests first: unit tests run with R's `V8` package (decided with the product owner: keeps CI R-only, no Node; the page's logic lives in small pure-function modules that need no DOM, loaded into V8 from testthat) for extract parsing and the error path, e.g. a failed fetch shows a short message.
 
-Scope: `site/index.html`, `stage.html`, `piezo.html` (separate files declaring which panels each has, no URL parameter), one shared `app.js` and `style.css`; the combined layout (shared map, both plots) and the two-page layout (key map with the controls beside it in the first row, the plot full width below), both filling the embed box width; fixed-height layouts per page (desktop and mobile heights to be agreed; start from about 650 px for stage and piezometer); no external calls other than the basemap tiles; vendored libraries in `site/vendor/`.
+Scope: `site/index.html`, `stage.html`, `piezo.html` (separate files declaring which panels each has, no URL parameter), one shared `app.js` and `style.css`; the combined layout (shared map, both plots) and the two-page layout (controls on the left and the key map on the right in the first row, the plot full width below; on a narrow screen the controls stack above the map), both filling the embed box width; fixed-height layouts per page, starting from these heights (to be agreed with the Land Trust): combined 800 px desktop and 1300 px mobile, stage and piezometer 650 px desktop and 800 px mobile; no external calls other than the basemap tiles; vendored libraries in `site/vendor/`.
 
 ## T14: Page: map
 Branch: `t14-page-map`. Depends on: T13. Requirements: R2, R15, R16.
