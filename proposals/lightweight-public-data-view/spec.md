@@ -2,13 +2,13 @@
 Source: [intent.md](intent.md) (accepted 2026-12-10, from commit a13e8ee). Author: Sadie Gill and Skyler Lewis, FlowWest. Status: accepted.
 
 ## Summary
-A static web page, rebuilt three times a day and embedded on the Lake County Land Trust's Wix page as a single iframe. It shows a map of the monitoring locations linked to two plots, streamgage depth and groundwater elevation with lake level, so community members and donors can see quickly how water on the preserve is behaving. The page links to the full Shiny dashboard. Behind both views, the pipeline is restructured so cleaning runs in CI on each scheduled run (three times a day) and both read the same cleaned output. Everything except the shared rhydrovu functions lives in the single kuhlanapo-gage-dashboard repository.
+A static web page, rebuilt three times a day and embedded on the Lake County Land Trust's Wix page, either as one iframe (a combined page) or as two (a stage page and a piezometer page); the layout is chosen with the Land Trust. It shows a map of the monitoring locations linked to two plots, streamgage depth and groundwater elevation with lake level, so community members and donors can see quickly how water on the preserve is behaving. The page links to the full Shiny dashboard. Behind both views, the pipeline is restructured so cleaning runs in CI on each scheduled run (three times a day) and both read the same cleaned output. Everything except the shared rhydrovu functions lives in the single kuhlanapo-gage-dashboard repository.
 
 ## Requirements
 
 **Public view: content**
-1. The page shows one map and two time-series plots, Streamgages and Groundwater.
-2. The map shows the preserve boundary, the stream channels, and every plotted location: 3 streamgages (MC-01 to MC-03) and 10 piezometers (PZ-A1 to PZ-C3).
+1. The site offers three pages built from the same code and data, so either layout can be embedded: a combined page (`index.html`) with one shared map and both plots, a stage page (`stage.html`) with a key map and the Streamgages plot, and a piezometer page (`piezo.html`) with a key map and the Groundwater plot. Each page is a separate HTML file, not a URL parameter.
+2. Every map shows the preserve boundary and the stream channels (so the bifurcation behind the streamgage takeaway is visible) and the locations its page plots: the combined map has all of them, 3 streamgages (MC-01 to MC-03) and 10 piezometers (PZ-A1 to PZ-C3); the stage page's map the 3 streamgages; the piezometer page's map the 10 piezometers.
 3. The Streamgages plot shows water depth (ft) per gage, with dry periods as zero and missing data as a gap.
 4. The Groundwater plot shows groundwater elevation per piezometer with the Clear Lake level band (USGS 11450000), on a ft NAVD88 axis with a secondary ft Rumsey axis.
 5. Piezometer gaps (not yet downloaded, dry well, masked readings) show as gaps, never as interpolated lines or flatlines.
@@ -21,7 +21,7 @@ A static web page, rebuilt three times a day and embedded on the Lake County Lan
 **Public view: time window**
 11. Streamgages: the window ends at the latest streamgage reading and covers 30 days if any gage had depth > 0 in those 30 days, otherwise 12 months.
 12. Groundwater: the window ends at the latest piezometer reading and covers 12 months, or the full record if shorter.
-13. Each plot has a time window control with six presets: 1d, 7d, 30d, 12m, Water Year to Date, and All Data. Windows end at that plot's latest reading (as in R11 and R12). Water Year to Date starts on the most recent 1 October (the water year start) on or before that reading. All Data starts at the display start in R25 (2025-12-05 08:00 PT). The defaults are the windows in R11 and R12. The page has no other controls (no variable or plot options). Interactions are otherwise tooltips, map–plot linking, and the link to the full dashboard.
+13. Each plot has a time window control with six presets: 1d, 7d, 30d, 12m, Water Year to Date, and All Data. Windows end at that plot's latest reading (as in R11 and R12). Water Year to Date starts on the most recent 1 October (the water year start) on or before that reading. All Data starts at the display start in R25 (2025-12-05 08:00 PT). The defaults are the windows in R11 and R12. A page has no other controls (no variable or plot options). On the stage and piezometer pages the controls sit beside the map in the first row, to save height. Interactions are otherwise tooltips, map–plot linking, and the link to the full dashboard.
 
 **Public view: linking and labels**
 14. Hovering or tapping a map location highlights its line and dims the others, and the reverse. Moving off or tapping elsewhere clears it.
@@ -29,9 +29,9 @@ A static web page, rebuilt three times a day and embedded on the Lake County Lan
 16. Every marker and every line carries its short code (for example MC-01, PZ-B2) as a text label.
 
 **Public view: performance and embedding**
-17. The page shows the map and both plots within 2 s on typical desktop broadband, with under 1 MB transferred (compressed, not counting basemap tiles).
+17. Each page shows its map and plots within 2 s on typical desktop broadband, with under 1 MB transferred (compressed, not counting basemap tiles).
 18. The page is served over HTTPS at a stable URL from free hosting.
-19. As a single Wix embed, the page fills the embed box at any width and fits within the box heights set for Wix's desktop and mobile layouts.
+19. As a Wix embed, each page fills its embed box at any width and fits within the box heights set for Wix's desktop and mobile layouts. Each of the three pages has its own heights, so the Land Trust can embed the combined page once or the stage and piezometer pages separately.
 20. If the data can't load, the page shows a short message instead of empty plots.
 21. The page contains no credentials and calls no HydroVu, USGS, or Shiny endpoints at view time.
 
@@ -95,14 +95,17 @@ NLDAS ───────┘   fetch → clean     └─> public extracts (JS
 ### Public page
 - Static HTML, CSS, and JavaScript, with Leaflet for the map and a small charting library (for example uPlot, about 50 KB) instead of Plotly.js (about 3.5 MB). *Reason:* R17.
 - No JS build toolchain. The existing map app (React, react-leaflet, Tailwind, Vite) contributes its data and styling: the GeoJSON layers, the Esri World Light Gray Canvas basemap, the cased blue stream lines, and the piezometer colors (already the same as `global.R`). All of that works in plain Leaflet, and leaving out Node keeps CI R-only. Its default blue gage pins are replaced by the standard gage colors.
-- Layout: the map and two stacked plots, each with its caption and "data through" line, plus the full-dashboard link. The Wix embed code sizes the iframe to 100% of the embed box, and the page's own CSS adapts to width. Height is fixed in the Wix editor and can't be changed from inside Wix's sandboxed embed, so the layout is designed to the chosen desktop and mobile heights (concern 1).
+- Pages and layouts: `index.html`, `stage.html` and `piezo.html` share one `app.js`, `style.css`, `vendor/` and `geo/`. Each HTML file only declares which panels it has (map layers, plots), so there is no URL parsing and a layout is a different file. The file names are part of the contract with the embed, so they are not renamed once embedded. *Reason for separate files over a `?view=` parameter:* each page's heights, markup and tests stay plain, and a Wix embed URL needs no query string.
+  - **Combined (`index.html`):** one shared map (square) with both plots, each with its caption and "data through" line, plus the full-dashboard link. Wide: the map on the left and the plots stacked on the right; narrow: one column.
+  - **Stage and piezometer pages (`stage.html`, `piezo.html`):** a first row with the key map (square) and the controls beside it (window presets, "data through", the dashboard link), and the plot full width in a second row. Each map carries only its page's locations, plus the boundary and the stream channels.
+  - The Wix embed code sizes the iframe to 100% of the embed box, and the page's own CSS adapts to width. Height is fixed in the Wix editor and can't be changed from inside Wix's sandboxed embed, so each page is designed to its chosen desktop and mobile heights (concern 1).
 - Linking: one shared "highlighted location" state drives marker and line styling. The plots don't share an x-axis, because their windows differ.
 - Labels: each line is labeled with its short code at its last point, nudged apart where labels would overlap. *Reason:* the codes are short so they can be labeled directly, which keeps the standard colors usable even where some are hard to tell apart.
 - Captions describe the general pattern in fixed, hand-written text. They aren't sentences generated from current data, so they stay accurate in any season and don't depend on how recent the data is. Whether to fill a few current numbers into the text is an open question.
 
 ### Hosting
 - After go-live there are two public views of the same cleaned data:
-  - **Lightweight:** `https://flowwest.github.io/kuhlanapo-gage-dashboard/` (GitHub Pages), embedded on the Wix page in place of the three current iframes.
+  - **Lightweight:** `https://flowwest.github.io/kuhlanapo-gage-dashboard/` (GitHub Pages), embedded on the Wix page in place of the three current iframes (`index.html` alone, or `stage.html` and `piezo.html`).
   - **Full-featured:** `https://flowwest.shinyapps.io/kuhlanapo-gage-dashboard/`, unchanged in function.
 - The Pages URL follows the repository name. GitHub doesn't redirect Pages URLs after a rename, so renaming the repository would break the embed.
 - **Single repository.** The page source lives in kuhlanapo-gage-dashboard with the pipeline and the Shiny app, and is kept out of the Shiny bundle by listing its directory in `.rscignore`, as `scripts` and `.github` already are. That needs confirming with a test deploy to a dev app, per the standing rule to ask before touching prod. Extracts are generated into each Pages deployment and never committed. *Reasons:*

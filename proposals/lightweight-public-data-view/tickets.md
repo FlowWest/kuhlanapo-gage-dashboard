@@ -110,14 +110,14 @@ Branch: `t13-page-scaffold`. Depends on: T09. Requirements: R17, R19, R20, R21.
 
 Tests first: unit tests run with R's `V8` package (decided with the product owner: keeps CI R-only, no Node; the page's logic lives in small pure-function modules that need no DOM, loaded into V8 from testthat) for extract parsing and the error path, e.g. a failed fetch shows a short message.
 
-Scope: `site/index.html`, `app.js`, `style.css`; layout of map plus two stacked plots that fills the embed box width; fixed-height layout (desktop and mobile heights to be agreed); no external calls other than the basemap tiles; vendored libraries in `site/vendor/`.
+Scope: `site/index.html`, `stage.html`, `piezo.html` (separate files declaring which panels each has, no URL parameter), one shared `app.js` and `style.css`; the combined layout (shared map, both plots) and the two-page layout (key map with the controls beside it in the first row, the plot full width below), both filling the embed box width; fixed-height layouts per page (desktop and mobile heights to be agreed; start from about 650 px for stage and piezometer); no external calls other than the basemap tiles; vendored libraries in `site/vendor/`.
 
 ## T14: Page: map
 Branch: `t14-page-map`. Depends on: T13. Requirements: R2, R15, R16.
 
-Tests first: the marker list from the metadata has 3 gages and 10 piezometers, with the right shapes and colours.
+Tests first: the marker list from the metadata has 3 gages and 10 piezometers, with the right shapes and colours; each page's declared panels give the right locations (combined 13, stage 3, piezometer 10) and every map includes the stream channels layer.
 
-Scope: Leaflet map with the preserve boundary, stream channels (GeoJSON moved from the map repo into `site/geo/`), markers with short-code labels, Esri light gray basemap with attribution.
+Scope: Leaflet map with the preserve boundary, stream channels on every map including the stage page's key map (GeoJSON moved from the map repo into `site/geo/`), markers with short-code labels, only the locations each page plots (all 13 on the combined page), Esri light gray basemap with attribution.
 
 ## T15: Page: plots, time windows and presets
 Branch: `t15-page-plots`. Depends on: T13. Requirements: R3–R6, R9, R11–R13.
