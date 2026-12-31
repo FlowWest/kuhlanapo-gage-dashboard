@@ -10,43 +10,26 @@ library(ggrepel)
 library(scales)
 library(plotly)
 library(patchwork)
-library(future)
 
 source(here::here("global.R"))
 source(here::here("pipeline", "clean.R"))
+source(here::here("pipeline", "load_cleaned.R"))
 
 ## CONFIG ======================================================================
 
 INTERACTIVE <- TRUE
 
-# refresh cache if >24 hours old or if it's passed 8 AM on a new day
-CACHE_TTL <- 24 * 60 * 60
-FORCE_REFRESH_TIME_PT <- "08:00"  # wall-clock time in America/Los_Angeles (DST-aware)
+# The data comes from the data-latest release (pipeline/load_cleaned.R) and is cached
+# here; APP_CACHE_TTL_S there says how long a copy is used before it is downloaded
+# again. Cleaning is done once per run in CI, not here.
+#
+# No future plan is needed: the data is a few small downloads and one readRDS in the
+# main process. (plan(multisession) once triggered OOM kills on the 1 GB shinyapps.io
+# instance: idle workers plus the main process's peak.)
+cache_dir <- file.path(getwd(), ".cache", "data")
+dir.create(cache_dir, recursive = TRUE, showWarnings = FALSE)
 
-# No future plan is set, so cache refreshes run sequentially in the main
-# process. plan(multisession) was tried, but on the 1 GB "large" shinyapps.io
-# instance the idle workers plus the main process's ~800 MB peak while
-# building df_pivot triggered OOM kills -- and a refresh worker would need its
-# own copy of gage_data.rds on top of that. Revisit with a larger instance.
-
-cache_dir_hydrovu <- file.path(getwd(), ".cache", "hydrovu")
-dir.create(cache_dir_hydrovu, recursive = TRUE, showWarnings = FALSE)
-cache_data_file_hydrovu <- file.path(cache_dir_hydrovu, "gage_data.rds")
-cache_lock_file_hydrovu <- file.path(cache_dir_hydrovu, "refresh.lock")
-rds_url_hydrovu <- "https://github.com/flowwest/kuhlanapo-gage-dashboard/raw/data/data/gage_data.rds"
-
-usgs_cache_dir <- file.path(getwd(), ".cache", "usgs")
-dir.create(usgs_cache_dir, recursive = TRUE, showWarnings = FALSE)
-cache_data_file_lakelevel <- file.path(usgs_cache_dir, "usgs_lake_level_11450000.rds")
-cache_lock_file_lakelevel <- file.path(usgs_cache_dir, "refresh.lock")
-rds_url_lakelevel <- "https://github.com/flowwest/kuhlanapo-gage-dashboard/raw/data/data/usgs_lake_level_11450000.rds"
-
-nasa_cache_dir <- file.path(getwd(), ".cache", "nasa")
-dir.create(nasa_cache_dir, recursive = TRUE, showWarnings = FALSE)
-cache_data_file_precip <- file.path(nasa_cache_dir, "precip_ts.rds")
-cache_lock_file_precip <- file.path(nasa_cache_dir, "refresh.lock")
-rds_url_precip <- "https://github.com/flowwest/kuhlanapo-gage-dashboard/raw/data/data/precip_ts.rds"
-
+# TRUE: use only what is already in .cache/data and never download (working offline)
 FORCE_LOCAL <- F
 
 ZERO_RUMSEY_NAVD88 <- 1320.74
@@ -96,199 +79,6 @@ downsample_for_plot <- function(df, max_points = 3000) {
   out$timestamp <- as.POSIXct(out$.ts, origin = "1970-01-01", tz = tzone)
   out$.ts <- NULL
   cbind(out, first_df)[c("timestamp", numeric_cols, other_cols)]
-}
-
-message(
-  sprintf(
-    "[cache:init] dir=%s | ttl=%s sec (%.1f hrs) | forced_refresh=%s PT",
-    normalizePath(cache_dir_hydrovu, winslash = "/", mustWork = FALSE),
-    CACHE_TTL,
-    CACHE_TTL / 3600,
-    FORCE_REFRESH_TIME_PT
-  )
-)
-
-message(
-  sprintf(
-    "[cache:init] data_file=%s",
-    normalizePath(cache_data_file_hydrovu, winslash = "/", mustWork = FALSE)
-  )
-)
-
-## DATA DEFINITIONS =============================================================
-
-empty_ts_schema <- tibble(
-  location_id = character(),
-  code = character(),
-  site = character(),
-  name = character(),
-  type = character(),
-  parameter_id = character(),
-  unit_id = character(),
-  parameter_name = character(),
-  timestamp = as.POSIXct(character(), tz = "UTC"),
-  value = numeric()
-)
-
-## HELPERS =====================================================================
-
-read_cached_data <- function(cache_data_file) {
-  if (!file.exists(cache_data_file)) {
-    message("[cache:read] no cache file on disk")
-    return(NULL)
-  }
-  
-  message("[cache:read] reading cache from disk")
-  
-  tryCatch(
-    readRDS(cache_data_file),
-    error = function(e) {
-      message("[cache:read] FAILED: ", conditionMessage(e))
-      NULL
-    }
-  )
-}
-
-write_cache <- function(df, cache_data_file) {
-  tmp <- paste0(cache_data_file, ".tmp")
-  
-  message(
-    sprintf(
-      "[cache:write] writing %s rows → %s",
-      format(nrow(df), big.mark = ","),
-      basename(cache_data_file)
-    )
-  )
-  
-  saveRDS(df, tmp)
-  file.rename(tmp, cache_data_file)
-  
-  message("[cache:write] write complete")
-}
-
-cache_is_stale <- function(cache_data_file) {
-  
-  if (!file.exists(cache_data_file)) {
-    message("[cache:check] cache file missing → stale=TRUE")
-    return(TRUE)
-  }
-  
-  file_info <- file.info(cache_data_file)
-  mtime <- with_tz(file_info$mtime, "America/Los_Angeles")
-  now_pt <- with_tz(Sys.time(), "America/Los_Angeles")
-  
-  # TTL-based staleness
-  age_sec <- as.numeric(difftime(Sys.time(), file_info$mtime, units = "secs"))
-  ttl_stale <- age_sec > CACHE_TTL
-  
-  # Forced daily refresh boundary
-  # (08:00 on today's Los Angeles calendar date -- not the server's, which is
-  # UTC on shinyapps.io -- parsed in that zone so it tracks PST/PDT)
-  today_refresh_time <- lubridate::ymd_hm(
-    paste(as.Date(now_pt, tz = "America/Los_Angeles"), FORCE_REFRESH_TIME_PT),
-    tz = "America/Los_Angeles"
-  )
-  
-  force_stale <- now_pt >= today_refresh_time && mtime < today_refresh_time
-  
-  message(
-    sprintf(
-      paste0(
-        "[cache:check] age=%.1f hrs | ttl=%.1f hrs | ",
-        "mtime=%s | forced_boundary=%s | ",
-        "ttl_stale=%s | forced_stale=%s"
-      ),
-      age_sec / 3600,
-      CACHE_TTL / 3600,
-      format(mtime, "%Y-%m-%d %H:%M:%S %Z"),
-      format(today_refresh_time, "%Y-%m-%d %H:%M:%S %Z"),
-      ttl_stale,
-      force_stale
-    )
-  )
-  
-  ttl_stale || force_stale
-}
-
-# Downloads `rds_url` and merges it into `cache_data_file`, deduplicating on
-# `key_cols` (upstream rows win, so revised values replace cached ones).
-# `prep` is applied to both the upstream and cached data before merging.
-refresh_cache_async <- function(cache_data_file, cache_lock_file, rds_url,
-                                key_cols, prep = identity) {
-
-  if (file.exists(cache_lock_file)) {
-    message("[cache:refresh] skipped (lock exists)")
-    return(invisible(FALSE))
-  }
-  
-  writeLines(as.character(Sys.getpid()), cache_lock_file)
-  
-  message(
-    sprintf(
-      "[cache:refresh] started (pid=%s)",
-      Sys.getpid()
-    )
-  )
-  
-  f <- future::future({
-
-    on.exit({
-      unlink(cache_lock_file)
-      message("[cache:refresh] lock released")
-    }, add = TRUE)
-    
-    tmp_file <- tempfile(fileext = ".rds")
-    
-    tryCatch({
-      
-      message("[cache:refresh] downloading upstream RDS")
-      download.file(rds_url, tmp_file, mode = "wb", quiet = TRUE)
-      
-      new_data <- prep(readRDS(tmp_file))
-      old_data <- read_cached_data(cache_data_file)
-      if (!is.null(old_data)) old_data <- prep(old_data)
-      
-      message(
-        sprintf(
-          "[cache:refresh] new_rows=%s | old_rows=%s",
-          format(nrow(new_data), big.mark = ","),
-          ifelse(is.null(old_data), "0", format(nrow(old_data), big.mark = ","))
-        )
-      )
-      
-      combined <- if (!is.null(old_data)) {
-        bind_rows(new_data, old_data) |>
-          distinct(across(all_of(key_cols)), .keep_all = TRUE)
-      } else {
-        new_data
-      }
-      
-      message(
-        sprintf(
-          "[cache:refresh] combined_rows=%s",
-          format(nrow(combined), big.mark = ",")
-        )
-      )
-      
-      write_cache(combined, cache_data_file)
-      
-      message("[cache:refresh] refresh SUCCESS")
-      
-    }, error = function(e) {
-      message("[cache:refresh] FAILED: ", conditionMessage(e))
-    })
-    
-    TRUE
-  }, packages = "dplyr", seed = NULL)
-
-  # Collect the result once the worker finishes; this relays the worker's
-  # [cache:refresh] messages to the app log and frees the worker
-  promises::then(
-    f,
-    onRejected = function(e) message("[cache:refresh] worker FAILED: ", conditionMessage(e))
-  )
-
-  invisible(f)
 }
 
 ## UI ==========================================================================
@@ -683,7 +473,7 @@ server <- function(input, output, session) {
       end = switch(mode,
                    stage = latest_stage_date,
                    latest_stage_date),
-      min = as.Date("2025-12-06"),
+      min = as.Date(DISPLAY_START, tz = "America/Los_Angeles"),
       max = Sys.Date()
     )
   })
@@ -795,118 +585,35 @@ server <- function(input, output, session) {
     )
   })
   
-  ts_data <- reactive({
-    
-    if((file.exists(here::here("data/gage_data.rds"))) && FORCE_LOCAL) {
-      message("FORCE_LOCAL is on; using data/gage_data.rds locally")
-      return(prep_hydrovu(readRDS(here::here("data/gage_data.rds"))))
-    }
-
-    if (!file.exists(cache_data_file_hydrovu)) {
-      message("[cache:bootstrap] no cache → downloading initial copy")
-      download.file(rds_url_hydrovu, cache_data_file_hydrovu, mode = "wb", quiet = TRUE)
-    }
-    
-    df <- prep_hydrovu(read_cached_data(cache_data_file_hydrovu))
-
-    if (cache_is_stale(cache_data_file_hydrovu)) {
-      message("[cache:decision] cache is stale → triggering async refresh")
-      refresh_cache_async(cache_data_file_hydrovu, cache_lock_file_hydrovu, rds_url_hydrovu,
-                          key_cols = c("name", "timestamp", "parameter_name"),
-                          prep = prep_hydrovu)
-    } else {
-      message("[cache:decision] cache is fresh → no refresh")
-    }
-    
-    df
-  })
-  
-  ll_data <- reactive({
-    
-    if((file.exists(here::here("data/usgs_lake_level_11450000.rds"))) && FORCE_LOCAL) {
-      message("FORCE_LOCAL is on; using data/usgs_lake_level_11450000.rds locally")
-      return(readRDS(here::here("data/usgs_lake_level_11450000.rds")))
-    }
-
-    if (!file.exists(cache_data_file_lakelevel)) {
-      message("[cache:bootstrap] no cache → downloading initial copy")
-      download.file(rds_url_lakelevel, cache_data_file_lakelevel, mode = "wb", quiet = TRUE)
-    }
-    
-    df <- read_cached_data(cache_data_file_lakelevel)
-    
-    if (cache_is_stale(cache_data_file_lakelevel)) {
-      message("[cache:decision] cache is stale → triggering async refresh")
-      refresh_cache_async(cache_data_file_lakelevel, cache_lock_file_lakelevel, rds_url_lakelevel,
-                          key_cols = c("name", "timestamp", "parm_name"))
-    } else {
-      message("[cache:decision] cache is fresh → no refresh")
-    }
-
-    df
-  })
-  
-  precip_data <- reactive({
-
-    req(show_precip())
-
-    if((file.exists(here::here("data/precip_ts.rds"))) && FORCE_LOCAL) {
-      message("FORCE_LOCAL is on; using data/precip_ts.rds locally")
-      return(readRDS(here::here("data/precip_ts.rds")))
-    }
-    
-    if (!file.exists(cache_data_file_precip)) {
-      message("[cache:bootstrap] no cache → downloading initial copy")
-      tryCatch(
-        download.file(rds_url_precip, cache_data_file_precip, mode = "wb", quiet = TRUE),
-        error = function(e) message("[cache:bootstrap] FAILED: ", conditionMessage(e))
-      )
-    }
-
-    df <- read_cached_data(cache_data_file_precip)
-    
-    if (cache_is_stale(cache_data_file_precip)) {
-      message("[cache:decision] cache is stale → triggering async refresh")
-      refresh_cache_async(cache_data_file_precip, cache_lock_file_precip, rds_url_precip,
-                          key_cols = c("site", "timestamp"))
-    } else {
-      message("[cache:decision] cache is fresh → no refresh")
-    }
-    
-    df
-  })
-  
-  # The cleaned/pivoted series is identical for every viewer, so it is built
-  # once per process and shared (keyed on the cache files' mtimes and the
-  # smooth option) rather than rebuilt per session: the raw 1.8M-row table plus
-  # the pivot copies per session ran the shinyapps.io instance out of memory
-  # when a few sessions overlapped. Only the two newest entries are kept.
+  # The cleaned series is identical for every viewer, so it is read once per process
+  # and shared (keyed on the cached file's mtime and the smooth option) rather than
+  # held per session: a ~400k-row table per session ran the shinyapps.io instance out
+  # of memory when a few sessions overlapped. Only the two newest entries are kept.
+  # The file is the one the scheduled run publishes to the data-latest release
+  # (pipeline/load_cleaned.R): downloaded when missing or older than APP_CACHE_TTL_S,
+  # retrying a 404 (the moment an asset is being replaced), and the older copy is
+  # served if a refresh fails.
   pivot_bundle <- reactive({
-    key <- paste(
-      format(file.mtime(cache_data_file_hydrovu), "%Y%m%d%H%M%OS3"),
-      format(file.mtime(cache_data_file_lakelevel), "%Y%m%d%H%M%OS3"),
-      url_smooth()
-    )
+    path <- get_published_file(CLEANED_FILE, cache_dir, offline = FORCE_LOCAL)
+    key <- paste(format(file.mtime(path), "%Y%m%d%H%M%OS3"), url_smooth())
     hit <- pivot_cache[[key]]
-    if (!is.null(hit)) {
-      # still let a stale cache trigger its async refresh
-      if (cache_is_stale(cache_data_file_hydrovu)) invisible(ts_data())
-      return(hit)
-    }
+    if (!is.null(hit)) return(hit)
     t0 <- Sys.time()
-    lap <- function(what) message(sprintf("[perf] %-18s %5.1fs", what, as.numeric(difftime(Sys.time(), t0, units = "secs"))))
-    ts <- ts_data(); lap("ts_data()")
-    ll <- ll_data(); lap("ll_data()")
-    bundle <- list(
-      df = if (url_smooth()) use_smoothed(build_df_pivot(ts, ll, smooth = TRUE)) else build_df_pivot(ts, ll),
-      max_ts = max(ts$timestamp, na.rm = TRUE)
-    )
-    lap("build_df_pivot()")
-    rm(ts); gc(); lap("gc()")
+    df <- load_cleaned(path, smooth = url_smooth())
+    message(sprintf("[perf] load_cleaned() %5.1fs, %s rows", as.numeric(difftime(Sys.time(), t0, units = "secs")),
+                    format(nrow(df), big.mark = ",")))
+    bundle <- list(df = df, max_ts = max(df$timestamp, na.rm = TRUE))
     old <- setdiff(ls(pivot_cache), key)
     if (length(old) > 1) rm(list = head(old[order(old)], length(old) - 1), envir = pivot_cache)
     assign(key, bundle, envir = pivot_cache)
     bundle
+  })
+
+  # NLDAS precipitation: a supplementary layer, NULL (and the layer skipped) if the
+  # file cannot be had
+  precip_data <- reactive({
+    req(show_precip())
+    load_precip(get_published_file(PRECIP_FILE, cache_dir, required = FALSE, offline = FORCE_LOCAL))
   })
 
   df_pivot <- reactive({

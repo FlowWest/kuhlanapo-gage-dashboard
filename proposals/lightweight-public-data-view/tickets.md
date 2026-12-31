@@ -155,6 +155,8 @@ Tests first: a unit test that the loader returns the same structure the UI got b
 
 Scope: replace the cache and merge logic in `app.R` with download and cache of one file; move the date picker's minimum and the data filter to the shared display start (2025-12-05 08:00 PT), so Shiny and the page begin together (it is currently 2025-12-06); update `.rscignore`. Deploy only to the dev app (`kuhlanapo-gage-dashboard-dev-gw`) and smoke-test default, `?mode=stage`, `?mode=piezo` and `?smooth`. Check that the page directory is not in the bundle.
 
+Added scope (decided while building): the app also reads `precip_ts.rds` from `data-latest` (optional: the rainfall layer is skipped if it cannot be had); the cache time to live drops from 24 h to 2 h and the forced 8 AM boundary goes, because the data now arrives three times a day; a failed refresh serves the older copy; the bundle check uses `rsconnect::listBundleFiles()` and a `pipeline/.rscignore`. Done when: the unit tests pass, the server logic runs against the real `data-latest` files, the bundle holds only `clean.R` and `load_cleaned.R` from `pipeline/`, and (with your approval) the dev app is deployed and smoke-tested.
+
 ## T21: NLDAS publishes to a release asset, then production Shiny deploy
 Branch: `t21-nldas-and-prod`. Depends on: T20. Requirements: R27.
 
