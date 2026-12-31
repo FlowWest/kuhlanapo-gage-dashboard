@@ -12,6 +12,8 @@
   <script src="data.js" defer></script>
   <script src="mapdata.js" defer></script>
   <script src="map.js" defer></script>
+  <script src="plotdata.js" defer></script>
+  <script src="plots.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <!-- Two-embed layout, stage page: controls on the left and a key map on the right in
@@ -22,6 +24,7 @@
     <div class="side">
       <section id="panel-controls" class="panel" aria-label="About this view">
         <h1>KuhlaʼNapo streamgages</h1>
+        <div class="presets" data-for="streamgages"></div>
       </section>
       <section id="panel-map" class="panel" aria-label="Map of the streamgages">
         <div id="map" class="map-canvas"><p class="placeholder">Map</p></div>
