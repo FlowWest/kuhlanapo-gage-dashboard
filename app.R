@@ -12,7 +12,7 @@ library(plotly)
 library(patchwork)
 
 source(here::here("global.R"))
-source(here::here("pipeline", "clean.R"))
+source(here::here("pipeline", "display.R"))
 source(here::here("pipeline", "load_cleaned.R"))
 
 ## CONFIG ======================================================================

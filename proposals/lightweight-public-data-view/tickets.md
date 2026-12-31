@@ -108,7 +108,7 @@ Done when: a manual run succeeds; a forced failure leaves published data untouch
 ## T13: Page: scaffold, data loading, error state, embed layout
 Branch: `t13-page-scaffold`. Depends on: T09. Requirements: R17, R19, R20, R21.
 
-Tests first: unit tests (run with node or R's `V8`; pick one) for extract parsing and the error path, e.g. a failed fetch shows a short message.
+Tests first: unit tests run with R's `V8` package (decided with the product owner: keeps CI R-only, no Node; the page's logic lives in small pure-function modules that need no DOM, loaded into V8 from testthat) for extract parsing and the error path, e.g. a failed fetch shows a short message.
 
 Scope: `site/index.html`, `app.js`, `style.css`; layout of map plus two stacked plots that fills the embed box width; fixed-height layout (desktop and mobile heights to be agreed); no external calls other than the basemap tiles; vendored libraries in `site/vendor/`.
 

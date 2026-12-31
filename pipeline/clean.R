@@ -5,6 +5,11 @@
 # Needs global.R sourced first (sites, sensors, piezo metadata) and dplyr, tidyr,
 # lubridate and janitor attached. The troll QA functions live in rhydrovu; this
 # file only says which KuhlaʼNapo values to call them with.
+#
+# The display start, the smoothed column names and use_smoothed() live in
+# pipeline/display.R, which the deployed app sources without this file (this one
+# calls rhydrovu). It is sourced here so that sourcing clean.R gives all of them.
+source(here::here("pipeline", "display.R"))
 
 # KuhlaʼNapo troll-QA values, passed explicitly so a change to a rhydrovu default
 # can never change the published numbers. These equal the values the dashboard
@@ -200,14 +205,6 @@ build_df_pivot <- function(ts_data, ll_data, smooth = FALSE) {
             else select(d, -all_of(unname(SMOOTHED_COLUMNS))))()
 }
 
-# Use the smoothed columns in place of the originals (and drop them): what the
-# app does for `?smooth`. A no-op if there are no smoothed columns.
-use_smoothed <- function(df) {
-  have <- SMOOTHED_COLUMNS[SMOOTHED_COLUMNS %in% names(df)]
-  for (col in names(have)) df[[col]] <- df[[have[[col]]]]
-  df[setdiff(names(df), unname(have))]
-}
-
 
 # ---- the cleaned dataset ----------------------------------------------------
 
@@ -216,16 +213,7 @@ use_smoothed <- function(df) {
 # on are kept.
 DEPLOYMENT_START <- as.POSIXct("2025-12-03", tz = "America/Los_Angeles")
 
-# Where both views start showing data: the start of the deployment record, chosen
-# by the product owner. Readings before it stay in the dataset; this is exported
-# as metadata for the views to apply, never applied by cleaning.
-DISPLAY_START <- as.POSIXct("2025-12-05 08:00", tz = "America/Los_Angeles")
-
-# Columns the `?smooth` view uses in place of the plain ones (the daily
-# groundwater cycle suppressed; identical to the plain column for stage gages).
-SMOOTHED_COLUMNS <- c(depth         = "depth_smooth",
-                      gwe_ft_navd88 = "gwe_ft_navd88_smooth",
-                      gw_depth_ft   = "gw_depth_ft_smooth")
+# DISPLAY_START and SMOOTHED_COLUMNS come from pipeline/display.R (sourced at the top).
 
 cleaned_metadata <- function() {
   list(deployment_start = DEPLOYMENT_START,
