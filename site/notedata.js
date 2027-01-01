@@ -1,6 +1,6 @@
 // The words on the page, with no DOM so they can be tested in R's V8
 // (tests/testthat/test-site-notes.R): the fixed captions from captions.html (R8), each
-// plot's "Data through" note and the explanation of periodic field downloads (R7).
+// plot's one-line "data through" note (R7).
 // notes.js puts them on the page. Needs data.js and plotdata.js loaded first.
 (function (KN) {
   'use strict';
@@ -34,20 +34,13 @@
     return out;
   };
 
-  // "Data through Dec 30, 2026": the date, in Pacific time, of that plot's latest reading.
+  // One short line per plot: the date, in Pacific time, of its latest reading and how the data
+  // arrives (R7): "Streamgage data through Dec 30, 2026 (telemetered)" and "Piezometer data
+  // through Nov 4, 2026 (field download)", the second being why it can be weeks behind.
+  var THROUGH = { streamgages: ['Streamgage data through ', ' (telemetered)'],
+                  groundwater: ['Piezometer data through ', ' (field download)'] };
   KN.dataThrough = function (meta, kind) {
-    if (PLOTS.indexOf(kind) < 0) throw bad('unknown plot ' + kind);
-    return 'Data through ' + KN.dateText(meta[kind].data_through);
-  };
-
-  var LAG_DAYS = 14;
-
-  // The explanation of periodic field downloads, or null: shown only when the groundwater
-  // data ends more than 14 days before the streamgage data (R7).
-  KN.downloadNote = function (meta) {
-    var gages = Date.parse(meta.streamgages.data_through), wells = Date.parse(meta.groundwater.data_through);
-    if (isNaN(gages) || isNaN(wells)) throw bad('not a time in the data-through dates');
-    if (gages - wells <= LAG_DAYS * 86400000) return null;
-    return 'Piezometer readings come from periodic field downloads, so the newest groundwater data can be weeks behind the streamgages.';
+    if (!THROUGH.hasOwnProperty(kind)) throw bad('unknown plot ' + kind);
+    return THROUGH[kind][0] + KN.dateText(meta[kind].data_through) + THROUGH[kind][1];
   };
 })(KN);

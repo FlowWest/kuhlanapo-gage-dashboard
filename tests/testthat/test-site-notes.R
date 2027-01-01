@@ -1,7 +1,6 @@
 # The words on the page (R7, R8, R10): the fixed plain-language captions in
-# site/captions.html, each plot's "Data through" note, the explanation of periodic field
-# downloads that shows only when the groundwater data is more than 14 days behind the
-# streamgages, and the link to the full dashboard. The pure logic is in site/notedata.js,
+# site/captions.html (switched off for now), each plot's one-line "data through" note
+# (how the data arrives included) and the link to the full dashboard. The pure logic is in site/notedata.js,
 # run here in R's V8 against the real metadata written by pipeline/extracts.R; notes.js
 # puts it on the page.
 
