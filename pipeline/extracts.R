@@ -139,7 +139,7 @@ extract_metadata <- function(tables, generated_at, coords = NULL,
     display_start = iso_pt(display_start),
     units = list(depth = "ft", elevation = "ft NAVD88", lake_level = "ft NAVD88"),
     datum = list(label = "ft NAVD88", secondary_label = "ft Rumsey", rumsey_offset_ft = 1320.74),
-    lake_level = list(label = "Clear Lake level (USGS 11450000)"),
+    lake_level = list(label = "Clear Lake"),
     locations = loc,
     streamgages = list(
       data_through = iso_pt(tables$ends$streamgages),
