@@ -27,9 +27,27 @@
     el.appendChild(p);
   }
 
-  function seriesOptions(spec) {
+  // The order lines are painted in (later ones on top): the lake band first, then the
+  // locations with the highest latest reading, so a low or dry one (MC-02 at 0.4 ft beside
+  // MC-03 at 5 ft, or all three at zero) is not hidden under the others.
+  function paintOrder(spec) {
+    function latest(i) {
+      var a = spec.data[i + 1];
+      for (var k = a.length - 1; k >= 0; k--) if (typeof a[k] === 'number') return a[k];
+      return -Infinity;
+    }
+    var idx = spec.series.map(function (s, i) { return i; });
+    idx.sort(function (a, b) {
+      var fa = spec.series[a].fill ? 1 : 0, fb = spec.series[b].fill ? 1 : 0;
+      if (fa !== fb) return fb - fa;
+      return latest(b) - latest(a) || a - b;
+    });
+    return idx;
+  }
+
+  function seriesOptions(spec, order) {
     var s = [{}];
-    spec.series.forEach(function (d) {
+    order.map(function (i) { return spec.series[i]; }).forEach(function (d) {
       s.push({
         label: d.label,
         stroke: d.color,
@@ -158,6 +176,7 @@
       return;
     }
     box.innerHTML = '';
+    var order = paintOrder(spec);
 
     var u = new uPlot({
       width: Math.max(box.clientWidth, 100),
@@ -169,9 +188,9 @@
       padding: [10, 10, 0, 0],
       scales: scaleOptions(meta, spec, win),
       axes: axisOptions(meta, spec),
-      series: seriesOptions(spec),
+      series: seriesOptions(spec, order),
       plugins: [tooltipPlugin(spec, box)]
-    }, spec.data, box);
+    }, [spec.data[0]].concat(order.map(function (i) { return spec.draw[i + 1]; })), box);
 
     function fit() {
       var w = box.clientWidth, h = box.clientHeight;

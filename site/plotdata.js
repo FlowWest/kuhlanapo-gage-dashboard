@@ -57,19 +57,75 @@
     });
   };
 
+  function isNum(v) { return typeof v === 'number' && isFinite(v); }
+
+  // A sensor's own cadence is not a gap. The extract is on a 15-minute grid, but a sensor
+  // may be read less often (MC-02 is hourly, so 3 of 4 slots are null), and the same
+  // sensor can change between the two. `readingGaps` lists the slots that have a reading
+  // and, for each distance to the next one, the distance that is normal around there (the
+  // median of the 5 nearest distances, so a lone outage does not count as normal).
+  function readingGaps(values) {
+    var at = [], dist = [], allow = [];
+    for (var i = 0; i < values.length; i++) if (isNum(values[i])) at.push(i);
+    for (var j = 1; j < at.length; j++) dist.push(at[j] - at[j - 1]);
+    for (var k = 0; k < dist.length; k++) {
+      var near = dist.slice(Math.max(0, k - 2), k + 3).sort(function (a, b) { return a - b; });
+      allow.push(near[Math.floor(near.length / 2)]);
+    }
+    return { at: at, dist: dist, allow: allow };
+  }
+  KN.readingGaps = readingGaps;
+
+  // The values to draw: the nulls between two readings no further apart than is normal
+  // there are the sensor's own spacing, so the line is joined through them; a longer gap is
+  // an outage and stays a gap (R5). Never extends past the first or last reading, and does
+  // not change its input.
+  KN.drawSeries = function (values) {
+    var g = readingGaps(values), out = values.slice();
+    for (var j = 0; j < g.dist.length; j++) {
+      if (g.dist[j] > 1 && g.dist[j] <= g.allow[j]) {
+        var a = g.at[j], b = g.at[j + 1];
+        for (var k = a + 1; k < b; k++) out[k] = values[a] + (values[b] - values[a]) * (k - a) / (b - a);
+      }
+    }
+    return out;
+  };
+
+  // The reading to show at slot idx: its own, or the nearest one (the earlier on a tie)
+  // that is closer than the normal distance between readings there, or null. Uses the
+  // lists from readingGaps (worked out once per series, not per hover).
+  function readingAt(values, idx, g) {
+    if (isNum(values[idx])) return values[idx];
+    var at = g.at, n = at.length;
+    if (n === 0) return null;
+    var lo = 0, hi = n;                       // first reading after idx
+    while (lo < hi) { var mid = (lo + hi) >> 1; if (at[mid] < idx) lo = mid + 1; else hi = mid; }
+    var after = lo < n ? at[lo] : null, before = lo > 0 ? at[lo - 1] : null;
+    var allow = 1;
+    if (before !== null && after !== null) allow = g.allow[lo - 1];
+    else if (g.allow.length) allow = before !== null ? g.allow[g.allow.length - 1] : g.allow[0];
+    var db = before !== null ? idx - before : Infinity, da = after !== null ? after - idx : Infinity;
+    if (db <= da) return db < allow ? values[before] : null;
+    return da < allow ? values[after] : null;
+  }
+
   // Everything the drawing needs for one plot: the aligned data (times, then one array
   // per series in a fixed order), how to draw each series, and the axis labels.
-  // Gaps stay nulls and are never bridged (R5); a dry gage is zero, not a gap.
+  // `data` keeps the readings as extracted (gaps are nulls, a dry gage is zero, not a gap);
+  // `draw` is what is drawn: the same, except that an hourly sensor's own spacing is joined
+  // up while outages stay gaps (R5).
   KN.plotSpec = function (meta, extract, kind) {
     var def = kindOf(kind);
     // by code, so the order does not depend on how the metadata happens to list them
     var locs = meta.locations.filter(function (l) { return l.category === def.category; })
       .sort(function (a, b) { return a.code < b.code ? -1 : a.code > b.code ? 1 : 0; });
-    var series = [], data = [extract.t];
+    var series = [], data = [extract.t], draw = [extract.t], gaps = [];
 
     function add(code, label, color, fill) {
       if (!extract.series[code]) throw bad('extract has no series ' + code);
       data.push(extract.series[code]);
+      draw.push(KN.drawSeries(extract.series[code]));
+      gaps.push(readingGaps(extract.series[code]));
       series.push({ code: code, label: label, color: color, width: LINE_WIDTH,
                     spanGaps: false, points: false, fill: !!fill });
     }
@@ -80,7 +136,7 @@
       ? { left: 'Depth (' + meta.units.depth + ')' }
       : { left: 'Groundwater elevation (' + meta.datum.label + ')',
           right: 'Elevation (' + meta.datum.secondary_label + ')' };
-    return { kind: kind, data: data, series: series, axes: axes,
+    return { kind: kind, data: data, draw: draw, gaps: gaps, series: series, axes: axes,
              unit: kind === 'streamgages' ? meta.units.depth : meta.datum.label };
   };
 
@@ -112,7 +168,7 @@
   // What the hover shows at reading `idx`: a row per series with its colour and value.
   KN.tooltipRows = function (spec, idx) {
     return spec.series.map(function (s, i) {
-      var v = spec.data[i + 1][idx];
+      var v = readingAt(spec.data[i + 1], idx, spec.gaps[i]);
       var text = (typeof v === 'number' && isFinite(v)) ? v.toFixed(2) + ' ' + spec.unit : 'no data';
       return { code: s.code, label: s.label, color: s.color, text: text };
     });

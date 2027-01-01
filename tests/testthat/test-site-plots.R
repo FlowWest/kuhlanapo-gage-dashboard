@@ -158,3 +158,49 @@ test_that("the hover rows give each location's code, colour and value to 2 decim
   expect_equal(length(gw), 11)
   expect_match(gw[[11]]$text, "ft NAVD88|no data")
 })
+
+# ---- a series read less often than the 15-minute grid (R5) -------------------------------
+# MC-02 is logged hourly, so on the 15-minute grid 3 of 4 slots are null. That is its
+# cadence, not a gap: the line is drawn through it and the hover shows its nearest reading,
+# while a real outage (missing readings beyond its cadence) stays a gap.
+
+test_that("a sensor that changes from 15-minute to hourly readings is joined up where it is hourly", {
+  # readings every slot for 8 slots, then every 4th slot; each reading's value is its slot number
+  v <- unlist(ok("KN.drawSeries((function(){ var a = []; for (var i = 0; i < 24; i++) a.push((i < 8 || (i - 7) % 4 === 0) ? i : null); return a; })())"))
+  expect_equal(v, 0:23)
+  # and the reverse: hourly, then every slot
+  w <- unlist(ok("KN.drawSeries((function(){ var a = []; for (var i = 0; i < 24; i++) a.push((i >= 16 || i % 4 === 0) ? i : null); return a; })())"))
+  expect_equal(w, 0:23)
+  # a single 15-minute reading missing from a 15-minute stretch is still a gap
+  g <- ok("KN.drawSeries([0, 1, 2, null, 4, 5, 6, 7, 8, 9])")
+  expect_true(is.null(g[[4]]))
+})
+
+test_that("short runs of nulls between readings are drawn through, outages are not", {
+  v <- unlist(lapply(ok("KN.drawSeries([0, null, null, null, 4, null, null, null, 8, null, null, null, null, null, null, null, 16, null, null, null, 20])"), function(x) if (is.null(x)) NA else x))
+  expect_equal(v[1:9], c(0, 1, 2, 3, 4, 5, 6, 7, 8))           # hourly readings joined
+  expect_true(all(is.na(v[10:16])))                           # a missed reading's worth of nulls stays a gap
+  expect_equal(v[17:21], c(16, 17, 18, 19, 20))
+  # a 15-minute series with a hole keeps its hole; the ends are never extended
+  w <- ok("KN.drawSeries([null, 1, 2, null, null, 3, 4, null])")
+  expect_true(is.null(w[[1]])); expect_true(is.null(w[[4]])); expect_true(is.null(w[[5]])); expect_true(is.null(w[[8]]))
+  # the input is not changed
+  expect_equal(ok("(function(){ var a = [1, null, 3]; KN.drawSeries(a); return a; })()")[[2]], NULL)
+})
+
+test_that("the plot spec keeps the raw values and also gives the values to draw", {
+  p <- ok("(function(){ var x = {t: [1,2,3,4,5,6,7,8,9], series: {'MC-01': [1,2,3,4,5,6,7,8,9], 'MC-02': [0,null,null,null,4,null,null,null,8], 'MC-03': [0,0,0,0,0,0,0,0,0]}};
+    return KN.plotSpec(META, KN.parseExtract(x), 'streamgages'); })()")
+  expect_equal(unlist(lapply(p$data[[3]], function(x) if (is.null(x)) NA else x)), c(0, NA, NA, NA, 4, NA, NA, NA, 8))
+  expect_equal(unlist(p$draw[[3]]), c(0, 1, 2, 3, 4, 5, 6, 7, 8))
+  expect_equal(length(p$draw), length(p$data))
+  expect_equal(unlist(p$draw[[1]]), unlist(p$data[[1]]))        # the times
+})
+
+test_that("the hover shows an hourly series' nearest reading, and 'no data' only beyond its cadence", {
+  r <- ok("(function(){ var x = {t: [1,2,3,4,5,6,7,8,9,10,11,12,13], series: {'MC-01': [1,1,1,1,1,1,1,1,1,1,1,1,1],
+      'MC-02': [0.5,null,null,null,1.5,null,null,null,2.5,null,null,null,null], 'MC-03': [0,0,0,0,0,0,0,0,0,0,0,0,0]}};
+    var p = KN.plotSpec(META, KN.parseExtract(x), 'streamgages');
+    return [0, 1, 3, 6, 9, 11, 12].map(function (i) { return KN.tooltipRows(p, i)[1].text; }); })()")
+  expect_equal(unlist(r), c("0.50 ft", "0.50 ft", "1.50 ft", "1.50 ft", "2.50 ft", "2.50 ft", "no data"))
+})

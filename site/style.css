@@ -243,18 +243,34 @@ body[data-layout="single"] .plots .panel { min-height: 180px; }
 
 /* ---- narrow: one column ---- */
 
+/* On a narrow screen everything stacks and the page scrolls (inside the embed) rather
+   than squeezing the plots into whatever height is left under the map: the map is
+   capped, and each plot keeps a height it can be read at. */
 @media (max-width: 640px) {
+  main {
+    height: auto;
+    min-height: 100%;
+  }
   body[data-layout="combined"] main {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto auto;
   }
-  body[data-layout="combined"] .plots { min-height: 320px; }
+  body[data-layout="combined"] #panel-map {
+    width: min(100%, 420px);
+    margin-inline: auto;
+  }
+  body[data-layout="combined"] .plots {
+    grid-template-rows: repeat(2, 340px);
+  }
 
+  body[data-layout="single"] main {
+    grid-template-rows: auto minmax(340px, 1fr);
+  }
   body[data-layout="single"] .side {
     grid-template-columns: minmax(0, 1fr);
   }
   body[data-layout="single"] #panel-map {
-    width: min(100%, 46vh);
+    width: min(100%, 420px);
     height: auto;
     margin-inline: auto;
   }
