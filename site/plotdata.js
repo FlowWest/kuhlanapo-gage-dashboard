@@ -203,11 +203,15 @@
   };
 
   // What the hover shows at reading `idx`: a row per series with its colour and value.
-  KN.tooltipRows = function (spec, idx) {
-    return spec.series.map(function (s, i) {
+  // `only` (optional) is a list of the codes that are shown; the others get no row.
+  KN.tooltipRows = function (spec, idx, only) {
+    var rows = [];
+    spec.series.forEach(function (s, i) {
+      if (only && only.indexOf(s.code) < 0) return;
       var v = readingAt(spec.data[i + 1], idx, spec.gaps[i]);
       var text = (typeof v === 'number' && isFinite(v)) ? v.toFixed(2) + ' ' + spec.unit : 'no data';
-      return { code: s.code, label: s.label, color: s.color, text: text };
+      rows.push({ code: s.code, label: s.label, color: s.color, text: text });
     });
+    return rows;
   };
 })(KN);
