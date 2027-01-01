@@ -161,7 +161,11 @@ test_that("metadata carries labels, colours, units, data-through dates and windo
   latest_p <- max(cleaned$timestamp[cleaned$category == "Piezometer"])
   expect_equal(m$streamgages$data_through, format(latest_g, "%Y-%m-%dT%H:%M:%S%z") |> sub("(\\d\\d)$", ":\\1", x = _))
   expect_equal(m$groundwater$data_through,  format(latest_p, "%Y-%m-%dT%H:%M:%S%z") |> sub("(\\d\\d)$", ":\\1", x = _))
-  expect_named(m$streamgages$windows$presets, c("1d", "7d", "30d", "12m", "wytd", "all"), ignore.order = TRUE)
+  expect_named(m$streamgages$windows$presets, c("1d", "7d", "30d", "12m", "all"), ignore.order = TRUE)
+  wy <- m$streamgages$windows$water_years                    # read as a table: wy, start, end
+  expect_gte(nrow(wy), 1)
+  expect_true(all(c("wy", "start", "end") %in% names(wy)))
+  expect_true(all(wy$start < wy$end))
   expect_true(!is.null(m$groundwater$windows$default_start))
 })
 
@@ -208,15 +212,37 @@ test_that("presets end at the latest reading and never start before the display 
   expect_equal(short$presets[["12m"]], ds)
 })
 
-test_that("Water Year to Date starts on the most recent 1 October on or before the end", {
-  early_ds <- as.POSIXct("2020-01-01", tz = PT)
-  wytd <- function(e) plot_windows("groundwater", as.POSIXct(e, tz = PT), early_ds)$presets[["wytd"]]
-  expect_equal(wytd("2026-09-30 23:45"), as.POSIXct("2025-10-01 00:00", tz = PT))
-  expect_equal(wytd("2026-10-01 00:00"), as.POSIXct("2026-10-01 00:00", tz = PT))
-  expect_equal(wytd("2026-10-14 06:00"), as.POSIXct("2026-10-01 00:00", tz = PT))
-  expect_equal(wytd("2027-01-15 06:00"), as.POSIXct("2026-10-01 00:00", tz = PT))
-  # clipped to the display start when the water year began before it
-  expect_equal(plot_windows("groundwater", as.POSIXct("2026-02-01", tz = PT), ds)$presets[["wytd"]], ds)
+test_that("there are five fixed presets and no Water Year to Date one (each water year has its own window)", {
+  w <- plot_windows("groundwater", end, ds)
+  expect_named(w$presets, c("1d", "7d", "30d", "12m", "all"), ignore.order = TRUE)
+})
+
+test_that("each water year the record touches has a window, from 1 October to the next or to the latest reading", {
+  wy_of <- function(e, display_start = ds) plot_windows("groundwater", as.POSIXct(e, tz = PT), display_start)$water_years
+  years <- function(x) vapply(x, function(y) y$wy, 1)
+
+  # the record starts on 2025-12-05, partway through water year 2026, and runs into 2027
+  w <- wy_of("2026-12-20 12:00")
+  expect_equal(years(w), c(2026, 2027))
+  expect_equal(w[[1]]$start, ds)                                              # clipped: 1 Oct 2025 is before the display start
+  expect_equal(w[[1]]$end,   as.POSIXct("2026-10-01 00:00", tz = PT))         # a finished year ends on the next 1 October
+  expect_equal(w[[2]]$start, as.POSIXct("2026-10-01 00:00", tz = PT))
+  expect_equal(w[[2]]$end,   as.POSIXct("2026-12-20 12:00", tz = PT))         # the current year ends at the latest reading
+
+  # still in water year 2026: one window, ending at the latest reading
+  w <- wy_of("2026-09-30 23:45")
+  expect_equal(years(w), 2026)
+  expect_equal(w[[1]]$end, as.POSIXct("2026-09-30 23:45", tz = PT))
+  # a reading exactly on 1 October does not start a new year's window with nothing in it
+  expect_equal(years(wy_of("2026-10-01 00:00")), 2026)
+  expect_equal(years(wy_of("2026-10-01 00:15")), c(2026, 2027))
+
+  # a longer record has one window per year, each starting on 1 October
+  early <- wy_of("2027-01-15 06:00", as.POSIXct("2024-11-20 08:00", tz = PT))
+  expect_equal(years(early), c(2025, 2026, 2027))
+  expect_equal(early[[1]]$start, as.POSIXct("2024-11-20 08:00", tz = PT))
+  expect_equal(early[[2]]$start, as.POSIXct("2025-10-01 00:00", tz = PT))
+  expect_equal(early[[2]]$end,   as.POSIXct("2026-10-01 00:00", tz = PT))
 })
 
 test_that("the window metadata follows the data: the fixture's gages end dry, and flowed earlier", {

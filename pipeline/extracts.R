@@ -28,10 +28,28 @@ iso_pt <- function(x) {
 
 # ---- windows (R11-R13) -----------------------------------------------------
 
-# Default window and the six presets for one plot. `end` is that plot's latest
-# reading; no start is earlier than `display_start`. For the streamgages,
-# `flowing` says whether any gage had depth > 0 in the last 30 days: if so the
-# default is 30 days, otherwise 12 months. Groundwater defaults to 12 months (or
+# A window for each water year (1 October to 30 September, named for the year it ends
+# in) that the record touches: from 1 October, or the display start if the record began
+# later, to the next 1 October, or the latest reading for the year still running.
+water_year_windows <- function(end, display_start) {
+  end <- with_tz(end, EXTRACT_TZ)
+  display_start <- with_tz(display_start, EXTRACT_TZ)
+  wy_of <- function(x) year(x) + as.integer(month(x) >= 10)
+  out <- list()
+  for (y in seq(wy_of(display_start), wy_of(end))) {
+    from <- as.POSIXct(sprintf("%d-10-01", y - 1L), tz = EXTRACT_TZ)
+    to   <- as.POSIXct(sprintf("%d-10-01", y), tz = EXTRACT_TZ)
+    s <- if (from < display_start) display_start else from
+    e <- if (to > end) end else to
+    if (s < e) out[[length(out) + 1L]] <- list(wy = y, start = s, end = e)   # nothing yet in a year that only just began
+  }
+  out
+}
+
+# Default window, the five presets and the water-year windows for one plot. `end` is
+# that plot's latest reading; no start is earlier than `display_start`. For the
+# streamgages, `flowing` says whether any gage had depth > 0 in the last 30 days: if so
+# the default is 30 days, otherwise 12 months. Groundwater defaults to 12 months (or
 # the whole record if shorter, which the display start clip gives).
 plot_windows <- function(kind = c("streamgages", "groundwater"), end, display_start, flowing = NA) {
   kind <- match.arg(kind)
@@ -39,16 +57,14 @@ plot_windows <- function(kind = c("streamgages", "groundwater"), end, display_st
   clip <- function(x) if (x < display_start) display_start else x
 
   months_back <- end %m-% months(12)
-  oct1 <- as.POSIXct(sprintf("%d-10-01", year(end)), tz = EXTRACT_TZ)
-  wytd <- if (oct1 > end) as.POSIXct(sprintf("%d-10-01", year(end) - 1L), tz = EXTRACT_TZ) else oct1
-
   presets <- list(`1d` = end - days(1), `7d` = end - days(7), `30d` = end - days(30),
-                  `12m` = months_back, wytd = wytd, all = display_start)
+                  `12m` = months_back, all = display_start)
   default <- if (kind == "streamgages" && isTRUE(flowing)) end - days(30) else months_back
 
   list(end = end,
        default_start = clip(default),
-       presets = lapply(presets, clip))
+       presets = lapply(presets, clip),
+       water_years = water_year_windows(end, display_start))
 }
 
 # ---- tables ------------------------------------------------------------------
@@ -114,7 +130,8 @@ extract_metadata <- function(tables, generated_at, coords = NULL,
   win <- function(kind, end, flowing = NA) {
     w <- plot_windows(kind, end, display_start, flowing)
     list(end = iso_pt(w$end), default_start = iso_pt(w$default_start),
-         presets = lapply(w$presets, iso_pt))
+         presets = lapply(w$presets, iso_pt),
+         water_years = lapply(w$water_years, function(y) list(wy = y$wy, start = iso_pt(y$start), end = iso_pt(y$end))))
   }
   list(
     generated_at = iso_pt(generated_at),
@@ -122,7 +139,7 @@ extract_metadata <- function(tables, generated_at, coords = NULL,
     display_start = iso_pt(display_start),
     units = list(depth = "ft", elevation = "ft NAVD88", lake_level = "ft NAVD88"),
     datum = list(label = "ft NAVD88", secondary_label = "ft Rumsey", rumsey_offset_ft = 1320.74),
-    lake_level = list(label = "Clear Lake level (USGS 11450000)"),
+    lake_level = list(label = "Clear Lake"),
     locations = loc,
     streamgages = list(
       data_through = iso_pt(tables$ends$streamgages),

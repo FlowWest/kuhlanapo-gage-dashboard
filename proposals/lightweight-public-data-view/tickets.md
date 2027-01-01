@@ -122,14 +122,16 @@ Scope: Leaflet map with the preserve boundary, stream channels on every map incl
 ## T15: Page: plots, time windows and presets
 Branch: `t15-page-plots`. Depends on: T13. Requirements: R3–R6, R9, R11–R13.
 
-Tests first: window logic as pure functions: default windows (30 days wet/dry rule, 12 months), the six presets, Water Year start on or before the reading date, All Data starting at the display start (2025-12-05 08:00 PT) from the metadata file; nothing before it is plotted.
+Tests first: window logic as pure functions: default windows (30 days wet/dry rule, 12 months), the four fixed presets, one window per water year the record touches (starting 1 October or the display start, ending on the next 1 October or the latest reading), All Data starting at the display start (2025-12-05 08:00 PT) from the metadata file; nothing before it is plotted.
 
 Scope: uPlot Streamgages plot; Groundwater plot with the lake band and the NAVD88 and Rumsey axes; gaps shown as gaps; Pacific time; project colours and units.
 
 ## T16: Page: map-plot linking and direct labels
 Branch: `t16-page-linking`. Depends on: T14, T15. Requirements: R14, R15, R16.
 
-Tests first: the shared highlight state: hover on a marker highlights its line and dims the others, and the reverse; clearing works; label nudging separates overlapping end-of-line labels.
+Tests first: the shared highlight state: hover on a marker highlights its line and dims the others, and the reverse; clearing works; label nudging separates overlapping end-of-line labels; the transect filter: a transect is the piezometers whose code shares its letter (PZ-A1 to A3, B1 to B4, C1 to C3), choosing one shows only its piezometers and the lake band, choosing it again or "All" restores everything, and the stage gages are never filtered.
+
+Transects (added 2026-12-31): on the combined and piezometer pages the map also draws a line through each transect's piezometers (drawn from the marker positions, labelled "Transect A/B/C"), with a wide invisible click area. Clicking one filters the groundwater plot to that transect (the y axis rescales to what is shown). Next to the window buttons, "All / A / B / C" chips do the same so the filter works by keyboard and on touch. The stage page has no transects.
 
 ## T17: Page: captions, "data through" notes and dashboard link
 Branch: `t17-page-captions`. Depends on: T15. Requirements: R7, R8, R10.

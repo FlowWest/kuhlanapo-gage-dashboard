@@ -12,6 +12,8 @@
   <script src="data.js" defer></script>
   <script src="mapdata.js" defer></script>
   <script src="map.js" defer></script>
+  <script src="plotdata.js" defer></script>
+  <script src="plots.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <!-- Combined layout: one shared map with both plots. The panels this file declares
@@ -28,10 +30,18 @@
       </section>
     </div>
     <div class="plots">
-      <section id="panel-streamgages" class="panel" aria-label="Streamgages: water depth">
+      <section id="panel-streamgages" class="panel has-head" aria-label="Streamgages: water depth">
+        <header class="plot-head">
+          <h2>Streamgages</h2>
+          <div class="presets" data-for="streamgages"></div>
+        </header>
         <div class="plot-canvas"><p class="placeholder">Streamgages</p></div>
       </section>
-      <section id="panel-groundwater" class="panel" aria-label="Groundwater elevation and Clear Lake level">
+      <section id="panel-groundwater" class="panel has-head" aria-label="Groundwater elevation and Clear Lake level">
+        <header class="plot-head">
+          <h2>Groundwater</h2>
+          <div class="presets" data-for="groundwater"></div>
+        </header>
         <div class="plot-canvas"><p class="placeholder">Groundwater</p></div>
       </section>
     </div>

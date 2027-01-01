@@ -29,6 +29,17 @@ test_that("each page's map shows only its own locations: the combined map both l
   expect_equal(attr_of(read_page("piezo.html"), "data-map-layers"), "piezometers")
 })
 
+test_that("each plot on a page has exactly one window control, and a page has none for a plot it lacks (R13)", {
+  for (f in pages) {
+    html <- read_page(f)
+    declared <- strsplit(attr_of(html, "data-panels"), " ")[[1]]
+    for (kind in c("streamgages", "groundwater")) {
+      n <- lengths(regmatches(html, gregexpr(sprintf("class=\"presets\" data-for=\"%s\"", kind), html, fixed = TRUE)))
+      expect_equal(n, as.integer(kind %in% declared), info = paste(f, kind))
+    }
+  }
+})
+
 test_that("each declared panel has its container in the page, and no others", {
   ids <- c(map = "panel-map", streamgages = "panel-streamgages", groundwater = "panel-groundwater")
   for (f in pages) {
@@ -53,6 +64,8 @@ test_that("the pages share one script set and stylesheet, so a layout is only a 
   expect_true(any(grepl("app.js", tags("index.html"), fixed = TRUE)))
   expect_true(any(grepl("mapdata.js", tags("index.html"), fixed = TRUE)))
   expect_true(any(grepl("map.js", tags("index.html"), fixed = TRUE)))
+  expect_true(any(grepl("plotdata.js", tags("index.html"), fixed = TRUE)))
+  expect_true(any(grepl("plots.js", tags("index.html"), fixed = TRUE)))
   expect_true(any(grepl("style.css", tags("index.html"), fixed = TRUE)))
 })
 
@@ -65,7 +78,7 @@ test_that("every local file a page refers to exists, and nothing comes from a CD
     expect_false(any(grepl("^(https?:)?//", refs)), info = f)
     for (r in refs) expect_true(file.exists(file.path(site, r)), info = paste(f, r))
   }
-  for (f in c("app.js", "data.js", "mapdata.js", "style.css")) {
+  for (f in c("app.js", "data.js", "mapdata.js", "plotdata.js", "plots.js", "style.css")) {
     src <- paste(readLines(file.path(site, f), warn = FALSE), collapse = "\n")
     expect_false(grepl("https?://", src), info = f)
   }

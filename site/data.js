@@ -11,7 +11,7 @@ var KN = (function () {
   'use strict';
 
   var PANELS = ['map', 'streamgages', 'groundwater'];
-  var PRESETS = ['1d', '7d', '30d', '12m', 'wytd', 'all'];
+  var PRESETS = ['1d', '7d', '30d', '12m', 'all'];
 
   // kind: 'network' (a file would not load) or 'format' (it loaded but is not what
   // the page expects). Only the kind and a short note are kept, never shown to people.
@@ -54,6 +54,12 @@ var KN = (function () {
     }
     PRESETS.forEach(function (k) {
       if (!isString(w.presets[k])) throw bad(what + ' preset ' + k + ' missing');
+    });
+    if (!Array.isArray(w.water_years) || w.water_years.length === 0) throw bad(what + ' water years missing');
+    w.water_years.forEach(function (y) {
+      if (!isObject(y) || !isNumber(y.wy) || !isString(y.start) || !isString(y.end)) {
+        throw bad(what + ' water year incomplete');
+      }
     });
   }
 

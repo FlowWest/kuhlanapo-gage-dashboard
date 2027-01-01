@@ -74,6 +74,78 @@ h1 {
 .leaflet-container { font: inherit; background: #eef1f4; }
 .leaflet-control-attribution { font-size: 9px; padding: 0 4px; }
 
+/* plot panels in the combined page have a header (title and window buttons) above the plot */
+.panel.has-head {
+  display: flex;
+  flex-direction: column;
+}
+.panel.has-head .plot-canvas {
+  position: relative;
+  inset: auto;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.plot-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 6px 10px 0;
+}
+.plot-head h2 { margin: 0; font-size: 0.95rem; }
+
+/* window buttons */
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+.plot-head .presets { margin-top: 0; }
+.preset {
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.preset:hover { border-color: var(--muted); }
+.preset:focus-visible { outline: 2px solid #2b6cb0; outline-offset: 1px; }
+.preset[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+
+/* the hover box over a plot */
+.plot-canvas { overflow: hidden; }
+.plot-tip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 10;
+  min-width: 150px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+  font-size: 11px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+.plot-tip[hidden] { display: none; }
+.plot-tip-time { margin-bottom: 3px; font-weight: 600; }
+.plot-tip-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.plot-tip-swatch { flex: none; width: 10px; height: 3px; border-radius: 1px; }
+.plot-tip-name { flex: 1; color: var(--muted); }
+.plot-tip-value { font-variant-numeric: tabular-nums; }
+
 .placeholder {
   display: grid;
   place-items: center;
@@ -171,18 +243,34 @@ body[data-layout="single"] .plots .panel { min-height: 180px; }
 
 /* ---- narrow: one column ---- */
 
+/* On a narrow screen everything stacks and the page scrolls (inside the embed) rather
+   than squeezing the plots into whatever height is left under the map: the map is
+   capped, and each plot keeps a height it can be read at. */
 @media (max-width: 640px) {
+  main {
+    height: auto;
+    min-height: 100%;
+  }
   body[data-layout="combined"] main {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto auto;
   }
-  body[data-layout="combined"] .plots { min-height: 320px; }
+  body[data-layout="combined"] #panel-map {
+    width: min(100%, 420px);
+    margin-inline: auto;
+  }
+  body[data-layout="combined"] .plots {
+    grid-template-rows: repeat(2, 340px);
+  }
 
+  body[data-layout="single"] main {
+    grid-template-rows: auto minmax(340px, 1fr);
+  }
   body[data-layout="single"] .side {
     grid-template-columns: minmax(0, 1fr);
   }
   body[data-layout="single"] #panel-map {
-    width: min(100%, 46vh);
+    width: min(100%, 420px);
     height: auto;
     margin-inline: auto;
   }
