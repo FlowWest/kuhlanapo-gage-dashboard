@@ -40,6 +40,15 @@ test_that("each plot on a page has exactly one window control, and a page has no
   }
 })
 
+test_that("the transect chips (All, A, B, C) are on the pages that have the groundwater plot, and nowhere else", {
+  for (f in pages) {
+    html <- read_page(f)
+    declared <- strsplit(attr_of(html, "data-panels"), " ")[[1]]
+    n <- lengths(regmatches(html, gregexpr("class=\"transects\" data-for=\"groundwater\"", html, fixed = TRUE)))
+    expect_equal(n, as.integer("groundwater" %in% declared), info = f)
+  }
+})
+
 test_that("each declared panel has its container in the page, and no others", {
   ids <- c(map = "panel-map", streamgages = "panel-streamgages", groundwater = "panel-groundwater")
   for (f in pages) {
@@ -66,6 +75,7 @@ test_that("the pages share one script set and stylesheet, so a layout is only a 
   expect_true(any(grepl("map.js", tags("index.html"), fixed = TRUE)))
   expect_true(any(grepl("plotdata.js", tags("index.html"), fixed = TRUE)))
   expect_true(any(grepl("plots.js", tags("index.html"), fixed = TRUE)))
+  expect_true(any(grepl("linking.js", tags("index.html"), fixed = TRUE)))
   expect_true(any(grepl("style.css", tags("index.html"), fixed = TRUE)))
 })
 
@@ -78,7 +88,7 @@ test_that("every local file a page refers to exists, and nothing comes from a CD
     expect_false(any(grepl("^(https?:)?//", refs)), info = f)
     for (r in refs) expect_true(file.exists(file.path(site, r)), info = paste(f, r))
   }
-  for (f in c("app.js", "data.js", "mapdata.js", "plotdata.js", "plots.js", "style.css")) {
+  for (f in c("app.js", "data.js", "mapdata.js", "plotdata.js", "plots.js", "linking.js", "style.css")) {
     src <- paste(readLines(file.path(site, f), warn = FALSE), collapse = "\n")
     expect_false(grepl("https?://", src), info = f)
   }

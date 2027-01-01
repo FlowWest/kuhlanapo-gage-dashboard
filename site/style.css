@@ -122,6 +122,47 @@ h1 {
   color: #fff;
 }
 
+/* transect chips (All, A, B, C) beside the window buttons, and the same look for both */
+.transects {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+.plot-head .transects { margin-top: 0; }
+.transects:empty { display: none; }
+.transects .transects-title { font-size: 12px; color: var(--muted); margin-right: 2px; }
+
+/* end-of-line labels beside each plot line, and linking between map and plot */
+.plot-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--ink);
+  cursor: default;
+  transition: opacity 0.12s;
+}
+.plot-label[hidden] { display: none; }
+.plot-label i { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.25); }
+.plot-label.is-dim { opacity: 0.3; }
+.plot-label.is-hi { font-weight: 700; }
+.kn-marker svg { transition: transform 0.12s, opacity 0.12s; transform-origin: 50% 50%; }
+.kn-marker.is-hi svg { transform: scale(1.45); }
+.kn-marker.is-dim, .leaflet-tooltip.kn-label.is-dim { opacity: 0.4; }
+.kn-marker.is-out, .leaflet-tooltip.kn-label.is-out { opacity: 0.22; }
+.leaflet-tooltip.kn-label.is-hi { font-weight: 800; }
+.leaflet-tooltip.kn-transect { padding: 0; border: 0; background: none; box-shadow: none; color: #4b5563; font-size: 11px; font-style: italic; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+.leaflet-tooltip.kn-transect::before { display: none; }
+.leaflet-interactive.kn-transect-hit { cursor: pointer; }
+
 /* the hover box over a plot */
 .plot-canvas { overflow: hidden; }
 .plot-tip {
