@@ -23,6 +23,12 @@ test_that("each page declares its panels and layout: combined has both plots, st
   expect_equal(attr_of(read_page("piezo.html"), "data-layout"), "single")
 })
 
+test_that("each page's map shows only its own locations: the combined map both layers, stage the gages, piezo the piezometers", {
+  expect_equal(attr_of(read_page("index.html"), "data-map-layers"), "gages piezometers")
+  expect_equal(attr_of(read_page("stage.html"), "data-map-layers"), "gages")
+  expect_equal(attr_of(read_page("piezo.html"), "data-map-layers"), "piezometers")
+})
+
 test_that("each declared panel has its container in the page, and no others", {
   ids <- c(map = "panel-map", streamgages = "panel-streamgages", groundwater = "panel-groundwater")
   for (f in pages) {
@@ -45,6 +51,8 @@ test_that("the pages share one script set and stylesheet, so a layout is only a 
   expect_equal(tags("piezo.html"), tags("index.html"))
   expect_true(any(grepl("data.js", tags("index.html"), fixed = TRUE)))
   expect_true(any(grepl("app.js", tags("index.html"), fixed = TRUE)))
+  expect_true(any(grepl("mapdata.js", tags("index.html"), fixed = TRUE)))
+  expect_true(any(grepl("map.js", tags("index.html"), fixed = TRUE)))
   expect_true(any(grepl("style.css", tags("index.html"), fixed = TRUE)))
 })
 
@@ -57,10 +65,16 @@ test_that("every local file a page refers to exists, and nothing comes from a CD
     expect_false(any(grepl("^(https?:)?//", refs)), info = f)
     for (r in refs) expect_true(file.exists(file.path(site, r)), info = paste(f, r))
   }
-  for (f in c("app.js", "data.js", "style.css")) {
+  for (f in c("app.js", "data.js", "mapdata.js", "style.css")) {
     src <- paste(readLines(file.path(site, f), warn = FALSE), collapse = "\n")
     expect_false(grepl("https?://", src), info = f)
   }
+})
+
+test_that("the only outside address the page code uses is the basemap tile server (R21)", {
+  src <- paste(readLines(file.path(site, "map.js"), warn = FALSE), collapse = "\n")
+  urls <- regmatches(src, gregexpr("https?://[^/'\"` ]+", src))[[1]]
+  expect_equal(unique(urls), "https://server.arcgisonline.com")
 })
 
 test_that("pages are responsive embeds: viewport meta, language and title", {
