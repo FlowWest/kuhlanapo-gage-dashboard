@@ -82,13 +82,16 @@ test_that("the pages share one script set and stylesheet, so a layout is only a 
 test_that("every local file a page refers to exists, and nothing comes from a CDN (R21)", {
   for (f in pages) {
     h <- read_page(f)
+    # what the page loads (scripts and stylesheets); the one link a visitor may follow, to
+    # the full dashboard, is checked in test-site-notes.R
     refs <- c(regmatches(h, gregexpr("(?<=src=\")[^\"]+", h, perl = TRUE))[[1]],
-              regmatches(h, gregexpr("(?<=href=\")[^\"]+", h, perl = TRUE))[[1]])
+              regmatches(h, gregexpr("(?<=<link )[^>]*", h, perl = TRUE))[[1]] |>
+                (\(x) sub(".*href=\"([^\"]+)\".*", "\\1", x))())
     refs <- refs[!grepl("^#", refs)]
     expect_false(any(grepl("^(https?:)?//", refs)), info = f)
     for (r in refs) expect_true(file.exists(file.path(site, r)), info = paste(f, r))
   }
-  for (f in c("app.js", "data.js", "mapdata.js", "plotdata.js", "plots.js", "linking.js", "style.css")) {
+  for (f in c("app.js", "data.js", "mapdata.js", "plotdata.js", "plots.js", "linking.js", "notedata.js", "notes.js", "style.css")) {
     src <- paste(readLines(file.path(site, f), warn = FALSE), collapse = "\n")
     expect_false(grepl("https?://", src), info = f)
   }

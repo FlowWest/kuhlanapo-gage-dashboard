@@ -134,6 +134,23 @@ h1 {
 .transects:empty { display: none; }
 .transects .transects-title { font-size: 12px; color: var(--muted); margin-right: 2px; }
 
+/* the words: captions, "data through" and the dashboard link */
+body[data-layout="single"] #panel-controls { overflow: auto; }
+.panel.notes {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 6px 12px;
+}
+.note p { margin: 0 0 3px; }
+.note-caption { font-size: 12.5px; line-height: 1.35; color: var(--ink); }
+.note-through { font-size: 12px; font-weight: 600; color: var(--muted); }
+.panel.notes .note + .note { margin-top: 6px; }
+.note:empty { display: none; }
+#panel-controls .note { margin-top: 8px; }
+.dashboard-link { margin: 6px 0 2px; font-size: 13px; }
+.dashboard-link a { color: #1d4ed8; }
+.dashboard-link a::after { content: " \2197"; }
+
 /* end-of-line labels beside each plot line, and linking between map and plot */
 .plot-label {
   position: absolute;

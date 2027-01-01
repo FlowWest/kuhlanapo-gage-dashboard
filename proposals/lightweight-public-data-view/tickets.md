@@ -138,7 +138,7 @@ Branch: `t17-page-captions`. Depends on: T15. Requirements: R7, R8, R10.
 
 Tests first: the "data through" date per plot; the groundwater download explanation shows only when its data is more than 14 days older than the streamgage data; the link opens the full dashboard in a new tab.
 
-Scope: fixed hand-written captions in `site/captions.html`, drafted for Land Trust review.
+Scope: fixed hand-written captions in `site/captions.html`, drafted for Land Trust review. Until they are reviewed the pages do not show them (`SHOW_CAPTIONS = false` in `site/notes.js`; only "Data through" and the dashboard link show, decided 2026-12-31).
 
 ## T18: Page: performance, CSP and basic accessibility
 Branch: `t18-page-hardening`. Depends on: T16, T17. Requirements: R17, R21, R39.
