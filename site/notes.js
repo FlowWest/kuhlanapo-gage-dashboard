@@ -1,6 +1,5 @@
-// Puts the words on the page: under each plot's name, "Data through <date>" and, for the
-// groundwater plot, the note on periodic field downloads when that data is well behind the
-// streamgages, plus the plot's caption (from captions.html) when SHOW_CAPTIONS is on. What
+// Puts the words on the page: each plot's one-line "data through" note, plus the plot's
+// caption (from captions.html) when SHOW_CAPTIONS is on. What
 // to say is decided in notedata.js, which is tested; this file is the page. A caption that
 // cannot be loaded is left out and everything else is shown: the captions are not needed
 // to read the plots.
@@ -25,10 +24,6 @@
       try {
         if (captions && captions[kind]) el.appendChild(para('note-caption', captions[kind]));
         el.appendChild(para('note-through', KN.dataThrough(meta, kind)));
-        if (kind === 'groundwater') {
-          var why = KN.downloadNote(meta);
-          if (why) el.appendChild(para('note-download', why));
-        }
       } catch (e) {
         if (window.console && console.error) console.error('note not shown:', kind, e && e.message);
       }
