@@ -80,32 +80,24 @@ test_that("captions decode the few entities a hand-written file needs", {
   expect_equal(r$groundwater, "Lake\u00a0level.")
 })
 
-# ---- "Data through" and the download note (R7) ----------------------------------
+# ---- "Data through" (R7) ----------------------------------
 
-test_that("each plot says the date its own data runs through, in Pacific time", {
+test_that("each plot says the date its own data runs through, in Pacific time, and how it arrives", {
+  how <- c(streamgages = "Streamgage data through %s (telemetered)", groundwater = "Piezometer data through %s (field download)")
   for (k in c("streamgages", "groundwater")) {
-    expect_equal(ok(sprintf("KN.dataThrough(META, '%s')", k)), paste("Data through", us_date(meta[[k]]$data_through)), info = k)
+    expect_equal(ok(sprintf("KN.dataThrough(META, '%s')", k)), sprintf(how[[k]], us_date(meta[[k]]$data_through)), info = k)
   }
   expect_false(is.null(js("KN.dataThrough(META, 'rainfall')")$err))
 })
 
-test_that("the field-download note shows only when the groundwater data is more than 14 days behind the streamgages", {
-  with_gap <- function(days) sprintf("(function () {
-    var m = JSON.parse(JSON.stringify(META));
-    var end = Date.parse(m.streamgages.data_through);
-    var behind = new Date(end - (%s) * 86400000);
-    function iso(d) { return d.toISOString().slice(0, 19) + '+00:00'; }
-    m.groundwater.data_through = iso(behind);
-    return KN.downloadNote(m);
-  })()", days)
-  expect_null(ok(with_gap("0")))
-  expect_null(ok(with_gap("14")))                  # exactly 14 days is not more than 14
-  expect_null(ok(with_gap("-3")))                  # groundwater newer than the gages
-  note <- ok(with_gap("14.01"))
-  expect_type(note, "character")
-  expect_match(note, "download", ignore.case = TRUE)
-  expect_match(note, "weeks|behind|older", ignore.case = TRUE)
-  expect_type(ok(with_gap("60")), "character")
+test_that("the long field-download explanation is gone: the two short lines say it", {
+  expect_true(is.null(ok("typeof KN.downloadNote === 'undefined' ? null : 1")))
+  expect_false(grepl("downloadNote", read_site("notes.js"), fixed = TRUE))
+})
+
+test_that("the combined page has no plot headings in the notes, just the lines and the link", {
+  expect_false(grepl("<h2>", sub("(?s).*id=\"panel-notes\"", "", sub("(?s)</section>.*", "", read_site("index.html"), perl = TRUE), perl = TRUE)))
+  expect_false(grepl("note-download", read_site("style.css"), fixed = TRUE))
 })
 
 # ---- the pages (R7, R8, R10) ----------------------------------------------------
