@@ -155,3 +155,9 @@ test_that("the pages load the note scripts and the notes code reaches no outside
   }
   for (f in c("notedata.js", "notes.js")) expect_false(grepl("https?://", read_site(f)), info = f)
 })
+
+test_that("for now the pages show only 'Data through' and the dashboard link, not the captions", {
+  code <- read_site("notes.js")
+  expect_match(code, "SHOW_CAPTIONS = false", fixed = TRUE)      # one switch brings the captions back
+  expect_match(code, "if (!SHOW_CAPTIONS) { fill(meta, null); return; }", fixed = TRUE)      # no fetch while it is off
+})
