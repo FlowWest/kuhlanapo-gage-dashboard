@@ -129,9 +129,9 @@ Scope: uPlot Streamgages plot; Groundwater plot with the lake band and the NAVD8
 ## T16: Page: map-plot linking and direct labels
 Branch: `t16-page-linking`. Depends on: T14, T15. Requirements: R14, R15, R16.
 
-Tests first: the shared highlight state: hover on a marker highlights its line and dims the others, and the reverse; clearing works; label nudging separates overlapping end-of-line labels; the transect filter: a transect is the piezometers whose code shares its letter (PZ-A1 to A3, B1 to B4, C1 to C3), choosing one shows only its piezometers and the lake band, choosing it again or "All" restores everything, and the stage gages are never filtered.
+Tests first: the shared highlight state: hover on a marker highlights its line and dims the others, and the reverse; clearing works; label nudging separates overlapping end-of-line labels; the transect filter: a transect is an ordered list of piezometers (A: PZ-A1 to A3; B: PZ-B1 to B4; C: PZ-C3, C2, C1 and then PZ-B2, so PZ-B2 is on two transects), choosing one shows only its piezometers and the lake band, choosing it again or "All" restores everything, and the stage gages are never filtered.
 
-Transects (added 2026-12-31): on the combined and piezometer pages the map also draws a line through each transect's piezometers (drawn from the marker positions, labelled "Transect A/B/C"), with a wide invisible click area. Clicking one filters the groundwater plot to that transect (the y axis rescales to what is shown). Next to the window buttons, "All / A / B / C" chips do the same so the filter works by keyboard and on touch. The stage page has no transects.
+Transects (added 2026-12-31): on the combined and piezometer pages the map also draws a line through each transect's piezometers (drawn from the marker positions, labelled "Transect A/B/C"; C runs west to east and ends at PZ-B2, which is also on B), with a wide invisible click area. Clicking one filters the groundwater plot to that transect (the y axis rescales to what is shown). Next to the window buttons, "All / A / B / C" chips do the same so the filter works by keyboard and on touch. The stage page has no transects.
 
 ## T17: Page: captions, "data through" notes and dashboard link
 Branch: `t17-page-captions`. Depends on: T15. Requirements: R7, R8, R10.

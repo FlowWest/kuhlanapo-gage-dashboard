@@ -51,42 +51,51 @@
 
   // ---- transects --------------------------------------------------------------
 
-  // A transect is the piezometers whose code shares a letter: PZ-A1 to A3 and so on.
-  var PIEZO = /^PZ-([A-Z])(\d+)$/;
+  // The transects, each with its piezometers in order along the line. A and B are the
+  // piezometers of that letter, north to south. C runs west to east across the site and
+  // ends at PZ-B2, which is therefore on two transects (choosing either shows it).
+  // `anchor` is the end the line's label goes at, away from the other transects.
+  var TRANSECTS = {
+    A: { codes: ['PZ-A1', 'PZ-A2', 'PZ-A3'], anchor: 'last' },
+    B: { codes: ['PZ-B1', 'PZ-B2', 'PZ-B3', 'PZ-B4'], anchor: 'last' },
+    C: { codes: ['PZ-C3', 'PZ-C2', 'PZ-C1', 'PZ-B2'], anchor: 'first' }
+  };
+  var TRANSECT_IDS = Object.keys(TRANSECTS).sort();
 
-  KN.transectOf = function (code) {
-    var m = PIEZO.exec(String(code));
-    return m ? m[1] : null;
+  function isPiezometer(code) { return /^PZ-[A-Z]\d+$/.test(String(code)); }
+
+  // The transects a location is on (none for a gage or the lake).
+  KN.transectsOf = function (code) {
+    return TRANSECT_IDS.filter(function (id) { return TRANSECTS[id].codes.indexOf(code) >= 0; });
   };
 
-  function byNumber(a, b) { return Number(PIEZO.exec(a)[2]) - Number(PIEZO.exec(b)[2]); }
-
+  // The transects this record has: those with at least one of its locations.
   KN.transectIds = function (meta) {
-    var seen = {};
-    meta.locations.forEach(function (l) { var t = KN.transectOf(l.code); if (t) seen[t] = true; });
-    return Object.keys(seen).sort();
+    var have = {};
+    meta.locations.forEach(function (l) { have[l.code] = true; });
+    return TRANSECT_IDS.filter(function (id) { return TRANSECTS[id].codes.some(function (c) { return have[c]; }); });
   };
 
+  // A transect's piezometers in order along the line (those this record has).
   KN.transectCodes = function (meta, id) {
-    return meta.locations.map(function (l) { return l.code; })
-      .filter(function (c) { return KN.transectOf(c) === id; })
-      .sort(byNumber);
+    if (!TRANSECTS[id]) return [];
+    var have = {};
+    meta.locations.forEach(function (l) { have[l.code] = true; });
+    return TRANSECTS[id].codes.filter(function (c) { return have[c]; });
   };
 
   // One line per transect through its piezometers, in order, from the map's own marker
   // specs so it can never drift from where the markers are. A transect with fewer than
   // two points on this map makes no line.
   KN.transectLines = function (specs) {
-    var groups = {};
-    specs.forEach(function (s) {
-      var id = KN.transectOf(s.code);
-      if (id) (groups[id] = groups[id] || []).push(s);
-    });
-    return Object.keys(groups).sort().map(function (id) {
-      var g = groups[id].slice().sort(function (a, b) { return byNumber(a.code, b.code); });
+    var byCode = {};
+    specs.forEach(function (s) { byCode[s.code] = s; });
+    return TRANSECT_IDS.map(function (id) {
+      var g = TRANSECTS[id].codes.filter(function (c) { return byCode[c]; }).map(function (c) { return byCode[c]; });
       return { id: id, label: 'Transect ' + id,
                codes: g.map(function (s) { return s.code; }),
-               points: g.map(function (s) { return [s.lat, s.lon]; }) };
+               points: g.map(function (s) { return [s.lat, s.lon]; }),
+               anchor: TRANSECTS[id].anchor === 'first' ? 0 : g.length - 1 };
     }).filter(function (l) { return l.points.length >= 2; });
   };
 
@@ -106,8 +115,7 @@
   KN.visibleCodes = function (spec, transectId) {
     return spec.series.map(function (s) { return s.code; }).filter(function (code) {
       if (!transectId || spec.kind !== 'groundwater') return true;
-      var t = KN.transectOf(code);
-      return t === null || t === transectId;
+      return !isPiezometer(code) || KN.transectsOf(code).indexOf(transectId) >= 0;      // the lake band always stays
     });
   };
 
