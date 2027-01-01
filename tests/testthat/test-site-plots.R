@@ -51,25 +51,63 @@ test_that("each plot's default window is the one the metadata gives, ending at i
   }
 })
 
-test_that("the six presets each start where the metadata says and end at that plot's latest reading", {
+test_that("the five presets each start where the metadata says and end at that plot's latest reading", {
   for (kind in c("streamgages", "groundwater")) {
-    for (key in c("1d", "7d", "30d", "12m", "wytd", "all")) {
+    for (key in c("1d", "7d", "30d", "12m", "all")) {
       w <- ok(sprintf("KN.windowRange(META, '%s', '%s')", kind, key))
       expect_equal(w$start, epoch(meta[[kind]]$windows$presets[[key]]), info = paste(kind, key))
       expect_equal(w$end, epoch(meta[[kind]]$data_through), info = paste(kind, key))
     }
   }
   expect_false(is.null(js("KN.windowRange(META, 'streamgages', 'nonsense')")$err))
+  expect_false(is.null(js("KN.windowRange(META, 'streamgages', 'wy1999')")$err))   # a year the record does not have
   expect_false(is.null(js("KN.windowRange(META, 'nonsense', 'default')")$err))
 })
 
-test_that("the preset buttons are the six in order, labelled for the public, with the default window's one pressed", {
-  b <- ok("KN.presetButtons(META, 'streamgages')")
-  expect_equal(vapply(b, function(x) x$key, ""), c("1d", "7d", "30d", "12m", "wytd", "all"))
-  expect_equal(vapply(b, function(x) x$label, ""), c("1d", "7d", "30d", "12m", "Water year", "All data"))
+test_that("each water year is a window with its own start and end", {
+  for (kind in c("streamgages", "groundwater")) {
+    for (y in meta[[kind]]$windows$water_years) {
+      w <- ok(sprintf("KN.windowRange(META, '%s', 'wy%d')", kind, y$wy))
+      expect_equal(w$start, epoch(y$start), info = paste(kind, y$wy))
+      expect_equal(w$end,   epoch(y$end),   info = paste(kind, y$wy))
+      expect_lt(w$start, w$end)
+    }
+  }
+})
+
+# two water years, the first begun before the record and finished, the second still running
+wy_meta <- "(function(){ var m = JSON.parse(JSON.stringify(META)); ['streamgages', 'groundwater'].forEach(function (k) {
+    m[k].windows.water_years = [
+      {wy: 2026, start: '2025-12-05T08:00:00-08:00', end: '2026-10-01T00:00:00-07:00'},
+      {wy: 2027, start: '2026-10-01T00:00:00-07:00', end: m[k].windows.end}]; }); return m; })()"
+
+test_that("the buttons are 1d, 7d, 30d, 12m, one per water year, then All data, with the default window's one pressed", {
+  ct$eval(sprintf("var WYM = %s;", wy_meta))
+  b <- ok("KN.presetButtons(WYM, 'streamgages')")
+  expect_equal(vapply(b, function(x) x$key, ""), c("1d", "7d", "30d", "12m", "wy2026", "wy2027", "all"))
+  expect_equal(vapply(b, function(x) x$label, ""), c("1d", "7d", "30d", "12m", "WY2026", "WY2027", "All data"))
   expect_true(all(nzchar(vapply(b, function(x) x$title, ""))))
-  expect_equal(vapply(b, function(x) x$title, "")[5:6], c("Water Year to Date", "All Data"))
+  titles <- vapply(b, function(x) x$title, "")
+  expect_equal(titles[7], "All Data")
+  # a finished year that began before the record says where the data starts; the running year says "to date"
+  expect_equal(titles[5], "Water Year 2026 (Oct 1, 2025 \u2013 Sep 30, 2026); data starts Dec 5, 2025")
+  expect_equal(titles[6], "Water Year 2027 to date (Oct 1, 2026 \u2013 Sep 30, 2027)")
   expect_lte(sum(vapply(b, function(x) isTRUE(x$active), TRUE)), 1)
+
+  # the real metadata gives a button per water year it lists, in order
+  real <- ok("KN.presetButtons(META, 'groundwater')")
+  n_wy <- length(meta$groundwater$windows$water_years)
+  expect_length(real, 5 + n_wy)
+  expect_equal(vapply(real, function(x) x$key, "")[5:(4 + n_wy)], sprintf("wy%d", vapply(meta$groundwater$windows$water_years, function(y) y$wy, 1)))
+  expect_lte(sum(vapply(real, function(x) isTRUE(x$active), TRUE)), 1)
+
+  # a water year window is not the default just because it starts where the default does
+  same_start <- ok("(function(){ var m = JSON.parse(JSON.stringify(WYM)); m.streamgages.windows.default_start = '2025-12-05T08:00:00-08:00'; m.streamgages.windows.presets['12m'] = '2025-12-05T08:00:00-08:00';
+    return KN.presetButtons(m, 'streamgages').filter(function(x){return x.active;}).map(function(x){return x.key;}); })()")
+  expect_equal(unlist(same_start), "12m")
+  only_wy <- ok("(function(){ var m = JSON.parse(JSON.stringify(WYM)); m.streamgages.windows.default_start = '2025-12-05T08:00:00-08:00'; m.streamgages.windows.presets['12m'] = '2026-01-01T00:00:00-08:00'; m.streamgages.windows.presets.all = '2025-12-06T00:00:00-08:00';
+    return KN.presetButtons(m, 'streamgages').filter(function(x){return x.active;}).map(function(x){return x.key;}); })()")
+  expect_length(only_wy, 0)     # WY2026 starts there but ends on 1 Oct, not at the latest reading
 
   # a default that is the 30-day window presses 30d; one that matches no preset presses none
   p30 <- ok("(function(){ var m = JSON.parse(JSON.stringify(META)); m.streamgages.windows.default_start = m.streamgages.windows.presets['30d'];

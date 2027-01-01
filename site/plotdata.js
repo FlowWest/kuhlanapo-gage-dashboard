@@ -11,11 +11,12 @@
     streamgages: { category: 'Stage Gage' },
     groundwater: { category: 'Piezometer' }
   };
-  var PRESET_KEYS = ['1d', '7d', '30d', '12m', 'wytd', 'all'];
+  var PRESET_KEYS = ['1d', '7d', '30d', '12m', 'all'];
   // Short labels for the buttons, the full names for hovering and screen readers (R13).
-  var PRESET_LABELS = { '1d': '1d', '7d': '7d', '30d': '30d', '12m': '12m', wytd: 'Water year', all: 'All data' };
+  var PRESET_LABELS = { '1d': '1d', '7d': '7d', '30d': '30d', '12m': '12m', all: 'All data' };
   var PRESET_TITLES = { '1d': 'Last day', '7d': 'Last 7 days', '30d': 'Last 30 days', '12m': 'Last 12 months',
-                        wytd: 'Water Year to Date', all: 'All Data' };
+                        all: 'All Data' };
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   var LAKE_COLOR = '#aab2bb';
   var LINE_WIDTH = 1.6;
@@ -31,12 +32,21 @@
     return ms / 1000;
   }
 
-  // The visible window as epoch seconds: the plot's default, or one of the six presets.
-  // Every window ends at that plot's own latest reading (R11-R13); the starts come from
-  // the metadata, where the writer has already applied the display start.
+  function waterYear(meta, kind, key) {
+    var list = meta[kind].windows.water_years;
+    for (var i = 0; i < list.length; i++) if ('wy' + list[i].wy === key) return list[i];
+    return null;
+  }
+
+  // The visible window as epoch seconds: the plot's default, one of the presets, or a
+  // water year ('wy2026'). The presets and the default end at that plot's own latest
+  // reading (R11-R13); a finished water year ends on the next 1 October. The starts
+  // come from the metadata, where the writer has already applied the display start.
   KN.windowRange = function (meta, kind, key) {
     kindOf(kind);
     var w = meta[kind].windows;
+    var wy = /^wy\d+$/.test(key) ? waterYear(meta, kind, key) : null;
+    if (wy) return { start: seconds(wy.start), end: seconds(wy.end) };
     var start;
     if (key === 'default') start = w.default_start;
     else if (PRESET_KEYS.indexOf(key) >= 0) start = w.presets[key];
@@ -44,16 +54,43 @@
     return { start: seconds(start), end: seconds(w.end) };
   };
 
-  // The six buttons in order; the one whose window is the plot's default is pressed.
+  // "Dec 5, 2025" from an ISO time in Pacific time (read from the text, so it needs no Intl).
+  function dateText(iso) {
+    var p = /^(\d{4})-(\d\d)-(\d\d)/.exec(iso);
+    if (!p) throw bad('not a time: ' + iso);
+    return MONTHS[Number(p[2]) - 1] + ' ' + Number(p[3]) + ', ' + p[1];
+  }
+
+  // What a water year button is called in full: which year, running to date if it is not
+  // over, and where the data starts if the record began partway through it.
+  function waterYearTitle(y) {
+    var n = y.wy;
+    var toDate = y.end.slice(0, 10) < n + '-10-01';
+    var clipped = y.start.slice(0, 10) > (n - 1) + '-10-01';
+    return 'Water Year ' + n + (toDate ? ' to date' : '') + ' (Oct 1, ' + (n - 1) + ' \u2013 Sep 30, ' + n + ')' +
+      (clipped ? '; data starts ' + dateText(y.start) : '');
+  }
+
+  // The buttons in order (1d, 7d, 30d, 12m, a water year each, All data); the one whose
+  // window is the plot's default is pressed.
   KN.presetButtons = function (meta, kind) {
     kindOf(kind);
-    var def = KN.windowRange(meta, kind, 'default').start;
-    var pressed = false;   // presets can share a start (e.g. 12m and all, early on): press only the first
-    return PRESET_KEYS.map(function (key) {
-      var start = KN.windowRange(meta, kind, key).start;
-      var active = !pressed && start === def;
-      if (active) pressed = true;
-      return { key: key, label: PRESET_LABELS[key], title: PRESET_TITLES[key], start: start, active: active };
+    var def = KN.windowRange(meta, kind, 'default');
+    var buttons = PRESET_KEYS.slice(0, 4).map(function (key) {
+      return { key: key, label: PRESET_LABELS[key], title: PRESET_TITLES[key] };
+    });
+    meta[kind].windows.water_years.forEach(function (y) {
+      buttons.push({ key: 'wy' + y.wy, label: 'WY' + y.wy, title: waterYearTitle(y) });
+    });
+    buttons.push({ key: 'all', label: PRESET_LABELS.all, title: PRESET_TITLES.all });
+
+    var pressed = false;   // windows can coincide (e.g. 12m and all, early on): press only the first
+    return buttons.map(function (b) {
+      var r = KN.windowRange(meta, kind, b.key);
+      b.start = r.start;
+      b.active = !pressed && r.start === def.start && r.end === def.end;
+      if (b.active) pressed = true;
+      return b;
     });
   };
 
