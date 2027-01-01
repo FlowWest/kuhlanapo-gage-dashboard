@@ -95,7 +95,10 @@ test_that("the long field-download explanation is gone: the two short lines say 
 })
 
 test_that("the combined page has no plot headings in the notes, just the lines and the link", {
-  expect_false(grepl("<h2>", sub("(?s).*id=\"panel-notes\"", "", sub("(?s)</section>.*", "", read_site("index.html"), perl = TRUE), perl = TRUE)))
+  html <- read_site("index.html")
+  notes <- regmatches(html, regexpr("(?s)<section id=\"panel-notes\".*?</section>", html, perl = TRUE))
+  expect_length(notes, 1)
+  expect_false(grepl("<h2", notes, fixed = TRUE))
   expect_false(grepl("note-download", read_site("style.css"), fixed = TRUE))
 })
 
