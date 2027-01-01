@@ -61,6 +61,8 @@
     return MONTHS[Number(p[2]) - 1] + ' ' + Number(p[3]) + ', ' + p[1];
   }
 
+  KN.dateText = dateText;
+
   // What a water year button is called in full: which year, running to date if it is not
   // over, and where the data starts if the record began partway through it.
   function waterYearTitle(y) {
