@@ -1,10 +1,15 @@
-// Puts the words on the page: under each plot's name, its caption (from captions.html),
-// "Data through <date>" and, for the groundwater plot, the note on periodic field
-// downloads when that data is well behind the streamgages. What to say is decided in
-// notedata.js, which is tested; this file is the page. A caption that cannot be loaded is
-// left out and everything else is shown: the captions are not needed to read the plots.
+// Puts the words on the page: under each plot's name, "Data through <date>" and, for the
+// groundwater plot, the note on periodic field downloads when that data is well behind the
+// streamgages, plus the plot's caption (from captions.html) when SHOW_CAPTIONS is on. What
+// to say is decided in notedata.js, which is tested; this file is the page. A caption that
+// cannot be loaded is left out and everything else is shown: the captions are not needed
+// to read the plots.
 (function () {
   'use strict';
+
+  // The Land Trust has not reviewed the captions yet, so for the time being the pages show only
+  // "Data through" and the dashboard link. Set this to true to bring captions.html back.
+  var SHOW_CAPTIONS = false;
 
   function para(cls, text) {
     var p = document.createElement('p');
@@ -45,6 +50,7 @@
     var meta = e.detail.data.meta;
     if (!document.querySelector('.note[data-for]')) return;
     // "Data through" needs no file, so it is shown even if the captions never arrive
+    if (!SHOW_CAPTIONS) { fill(meta, null); return; }
     loadCaptions(function (captions) { fill(meta, captions); });
   });
 })();
