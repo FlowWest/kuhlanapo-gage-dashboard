@@ -95,7 +95,10 @@ test_that("the long field-download explanation is gone: the two short lines say 
 })
 
 test_that("the combined page has no plot headings in the notes, just the lines and the link", {
-  expect_false(grepl("<h2>", sub("(?s).*id=\"panel-notes\"", "", sub("(?s)</section>.*", "", read_site("index.html"), perl = TRUE), perl = TRUE)))
+  html <- read_site("index.html")
+  notes <- regmatches(html, regexpr("(?s)<section id=\"panel-notes\".*?</section>", html, perl = TRUE))
+  expect_length(notes, 1)
+  expect_false(grepl("<h2", notes, fixed = TRUE))
   expect_false(grepl("note-download", read_site("style.css"), fixed = TRUE))
 })
 
@@ -131,6 +134,7 @@ test_that("each page links to the full dashboard, opening in a new tab without h
 test_that("that link is the only outside address in the page files, and the captions file has none", {
   for (f in pages) {
     html <- read_site(f)
+    html <- gsub("<meta[^>]*Content-Security-Policy[^>]*>", "", html)      # the policy names the tile host; it is not an address the page follows
     urls <- regmatches(html, gregexpr("https?://[^\"' <>]+", html))[[1]]
     expect_equal(unique(urls), "https://flowwest.shinyapps.io/kuhlanapo-gage-dashboard/", info = f)
   }

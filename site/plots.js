@@ -19,6 +19,13 @@
     return hoverTime ? hoverTime.format(new Date(sec * 1e3)) : new Date(sec * 1e3).toISOString();
   }
 
+  var dayFormat = (typeof Intl !== 'undefined' && Intl.DateTimeFormat)
+    ? new Intl.DateTimeFormat('en-US', { timeZone: ZONE, month: 'short', day: 'numeric', year: 'numeric' })
+    : null;
+  function dayText(sec) {
+    return dayFormat ? dayFormat.format(new Date(sec * 1e3)) : new Date(sec * 1e3).toISOString().slice(0, 10);
+  }
+
   function message(el, text) {
     el.innerHTML = '';
     var p = document.createElement('p');
@@ -261,8 +268,18 @@
 
     // the line under the cursor (or under the mouse on a label) becomes the page's
     // highlighted location, and the reverse (R14)
+    // the text alternative for screen readers: what the plot shows right now
+    box.setAttribute('role', 'img');
+    var lastDescription = '';
+    function describe() {
+      if (!u || !u.scales.x) return;
+      var text = KN.plotDescription(spec, { from: dayText(u.scales.x.min), to: dayText(u.scales.x.max), end: u.scales.x.max },
+                                    KN.visibleCodes(spec, link.transect.get()));
+      if (text !== lastDescription) { box.setAttribute('aria-label', text); lastDescription = text; }
+    }
+
     var linkPlugin = { hooks: {
-      draw: function () { layoutLabels(); },
+      draw: function () { layoutLabels(); describe(); },
       setSeries: function (uu, i, o) {
         if (applying || !o || !o.focus) return;
         link.highlight.set(i == null ? null : (codeAt[i] || null));
