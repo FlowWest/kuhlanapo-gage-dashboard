@@ -1,7 +1,7 @@
 // The words on the page, with no DOM so they can be tested in R's V8
 // (tests/testthat/test-site-notes.R): the fixed captions from captions.html (R8), each
 // plot's "Data through" note and the explanation of periodic field downloads (R7).
-// notes.js puts them on the page. Needs data.js and plotdata.js loaded first.
+// notes.js puts them on the page. Needs data.js, plotdata.js and linking.js loaded first.
 (function (KN) {
   'use strict';
 
@@ -38,6 +38,22 @@
   KN.dataThrough = function (meta, kind) {
     if (PLOTS.indexOf(kind) < 0) throw bad('unknown plot ' + kind);
     return 'Data through ' + KN.dateText(meta[kind].data_through);
+  };
+
+  // The text alternative for a plot (for screen readers): what it shows, the window shown
+  // and each visible line's latest reading in that window. `range` is { from, to, end }:
+  // the window's two dates as text, and its end as epoch seconds. Needs linking.js.
+  KN.plotDescription = function (spec, range, visible) {
+    var groundwater = spec.kind === 'groundwater';
+    var head = 'Line chart, ' + (groundwater ? 'Groundwater' : 'Streamgages') + ': ' +
+      (groundwater ? 'groundwater elevation in ' : 'water depth in ') + spec.unit + ', ' + range.from + ' to ' + range.to + '.';
+    var label = {};
+    spec.series.forEach(function (s) { label[s.code] = s.code === 'lake_level' ? s.label : s.code; });
+    var reads = KN.endReadings(spec, range.end).filter(function (r) { return visible.indexOf(r.code) >= 0; });
+    if (reads.length === 0) return head + ' No readings in this window yet.';
+    return head + ' Latest readings: ' + reads.map(function (r) {
+      return label[r.code] + ' ' + r.value.toFixed(2) + ' ' + spec.unit;
+    }).join('; ') + '.';
   };
 
   var LAG_DAYS = 14;

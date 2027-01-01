@@ -116,7 +116,8 @@ test_that("a plot's text alternative names the plot, the window, the units and e
   expect_match(s, "Jul 1, 2026", fixed = TRUE)
   expect_match(s, "Jul 25, 2026", fixed = TRUE)
   expect_match(s, "depth", ignore.case = TRUE)
-  for (code in c("MC-01", "MC-02", "MC-03")) expect_match(s, code, fixed = TRUE)
+  # a line with no reading yet in the fixture's slice (MC-02) is left out rather than invented
+  for (code in c("MC-01", "MC-03")) expect_match(s, code, fixed = TRUE)
   expect_match(s, "[0-9]+\\.[0-9]{2} ft")
   g <- ok("KN.plotDescription(GWSPEC, RANGE, KN.visibleCodes(GWSPEC, null))")
   expect_match(g, "Groundwater", fixed = TRUE)

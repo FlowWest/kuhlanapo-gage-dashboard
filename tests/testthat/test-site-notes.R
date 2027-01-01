@@ -140,6 +140,7 @@ test_that("each page links to the full dashboard, opening in a new tab without h
 test_that("that link is the only outside address in the page files, and the captions file has none", {
   for (f in pages) {
     html <- read_site(f)
+    html <- gsub("<meta[^>]*Content-Security-Policy[^>]*>", "", html)      # the policy names the tile host; it is not an address the page follows
     urls <- regmatches(html, gregexpr("https?://[^\"' <>]+", html))[[1]]
     expect_equal(unique(urls), "https://flowwest.shinyapps.io/kuhlanapo-gage-dashboard/", info = f)
   }

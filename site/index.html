@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://server.arcgisonline.com; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
   <title>KuhlaʼNapo: streamgages and groundwater</title>
   <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="vendor/uplot/uPlot.min.css">
@@ -23,6 +24,7 @@
      are all it differs in; stage.html and piezo.html are the two-embed layout. -->
 <body data-page="index" data-layout="combined" data-panels="map streamgages groundwater" data-map-layers="gages piezometers" data-state="loading">
   <main>
+    <noscript>This page needs JavaScript to show the map and plots.</noscript>
     <p id="status" role="status">Loading the latest data…</p>
     <div class="side">
       <section id="panel-controls" class="panel" aria-label="About this view">
