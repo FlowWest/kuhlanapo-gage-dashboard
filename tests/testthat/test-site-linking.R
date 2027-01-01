@@ -88,15 +88,18 @@ test_that("highlighting dims every other location and leaves all as they are whe
 
 # ---- transects (spec: linking and labels) ---------------------------------------
 
-test_that("the transects are the piezometer letters A, B and C, each with its piezometers in order", {
+test_that("the transects are A, B and C, each with its piezometers in order along the line; C also takes in PZ-B2", {
   expect_equal(chr(ok("KN.transectIds(META)")), c("A", "B", "C"))
   expect_equal(chr(ok("KN.transectCodes(META, 'A')")), c("PZ-A1", "PZ-A2", "PZ-A3"))
   expect_equal(chr(ok("KN.transectCodes(META, 'B')")), c("PZ-B1", "PZ-B2", "PZ-B3", "PZ-B4"))
-  expect_equal(chr(ok("KN.transectCodes(META, 'C')")), c("PZ-C1", "PZ-C2", "PZ-C3"))
+  # transect C runs west to east across the site and ends at PZ-B2, which is on transect B as well
+  expect_equal(chr(ok("KN.transectCodes(META, 'C')")), c("PZ-C3", "PZ-C2", "PZ-C1", "PZ-B2"))
   expect_length(ok("KN.transectCodes(META, 'Z')"), 0)
-  expect_equal(ok("KN.transectOf('PZ-B3')"), "B")
-  expect_null(ok("KN.transectOf('MC-01')"))
-  expect_null(ok("KN.transectOf('lake_level')"))
+  expect_equal(chr(ok("KN.transectsOf('PZ-B3')")), "B")
+  expect_equal(chr(ok("KN.transectsOf('PZ-B2')")), c("B", "C"))        # on two transects
+  expect_equal(chr(ok("KN.transectsOf('PZ-C1')")), "C")
+  expect_length(ok("KN.transectsOf('MC-01')"), 0)
+  expect_length(ok("KN.transectsOf('lake_level')"), 0)
 })
 
 test_that("each transect is a line through its piezometers, from the map's own marker positions", {
@@ -104,7 +107,9 @@ test_that("each transect is a line through its piezometers, from the map's own m
   expect_equal(vapply(lines, function(l) l$id, ""), c("A", "B", "C"))
   expect_equal(vapply(lines, function(l) l$label, ""), c("Transect A", "Transect B", "Transect C"))
   expect_equal(lapply(lines, function(l) chr(l$codes)),
-               list(c("PZ-A1", "PZ-A2", "PZ-A3"), c("PZ-B1", "PZ-B2", "PZ-B3", "PZ-B4"), c("PZ-C1", "PZ-C2", "PZ-C3")))
+               list(c("PZ-A1", "PZ-A2", "PZ-A3"), c("PZ-B1", "PZ-B2", "PZ-B3", "PZ-B4"), c("PZ-C3", "PZ-C2", "PZ-C1", "PZ-B2")))
+  # the label sits at the end of the line away from the other transects: the south end of A and B, the west end of C
+  expect_equal(vapply(lines, function(l) as.integer(l$anchor), 0L), c(2L, 3L, 0L))
   pz <- jsonlite::fromJSON(geo_txt("piezometers.geojson"), simplifyVector = FALSE)$features
   pos <- setNames(lapply(pz, function(f) rev(unlist(f$geometry$coordinates))), vapply(pz, function(f) f$properties$code, ""))
   for (l in lines) {
@@ -148,13 +153,14 @@ test_that("a transect shows only its piezometers and the lake band, the stage ga
   expect_setequal(chr(ok("KN.visibleCodes(GWSPEC, null)")), all_gw)
   expect_setequal(chr(ok("KN.visibleCodes(GWSPEC, 'B')")), c("PZ-B1", "PZ-B2", "PZ-B3", "PZ-B4", "lake_level"))
   expect_setequal(chr(ok("KN.visibleCodes(GWSPEC, 'A')")), c("PZ-A1", "PZ-A2", "PZ-A3", "lake_level"))
+  expect_setequal(chr(ok("KN.visibleCodes(GWSPEC, 'C')")), c("PZ-C1", "PZ-C2", "PZ-C3", "PZ-B2", "lake_level"))   # PZ-B2 is on both B and C
   expect_setequal(chr(ok("KN.visibleCodes(STSPEC, 'B')")), c("MC-01", "MC-02", "MC-03"))
   expect_setequal(chr(ok("KN.visibleCodes(STSPEC, null)")), c("MC-01", "MC-02", "MC-03"))
 })
 
 test_that("the hover box lists only the lines that are shown", {
   rows <- ok("KN.tooltipRows(GWSPEC, GWSPEC.data[0].length - 1, KN.visibleCodes(GWSPEC, 'C'))")
-  expect_setequal(vapply(rows, function(r) r$code, ""), c("PZ-C1", "PZ-C2", "PZ-C3", "lake_level"))
+  expect_setequal(vapply(rows, function(r) r$code, ""), c("PZ-C1", "PZ-C2", "PZ-C3", "PZ-B2", "lake_level"))
   every <- ok("KN.tooltipRows(GWSPEC, GWSPEC.data[0].length - 1)")
   expect_length(every, 11)
 })

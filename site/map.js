@@ -83,7 +83,7 @@
       var line = L.polyline(t.points, { color: '#6b7280', weight: 2, opacity: 0.75, dashArray: '2 5', lineCap: 'round', interactive: false });
       var hit = L.polyline(t.points, { color: '#000', weight: 18, opacity: 0, className: 'kn-transect-hit' });
       L.layerGroup([line, hit]).addTo(map);
-      var end = t.points[t.points.length - 1];
+      var end = t.points[t.anchor];
       L.marker(end, { icon: L.divIcon({ className: 'kn-none', html: '', iconSize: [0, 0] }), interactive: false, keyboard: false })
         .bindTooltip(t.label, { permanent: true, direction: 'bottom', offset: [0, 8], className: 'kn-transect' }).addTo(map);
       hit.bindTooltip('Show only ' + t.label, { sticky: true });
@@ -121,7 +121,8 @@
       var active = link.highlight.get(), chosen = link.transect.get();
       Object.keys(markers).forEach(function (code) {
         var m = markers[code], st = KN.highlightState(active, code);
-        var out = !!(chosen && KN.transectOf(code) && KN.transectOf(code) !== chosen);
+        var on = KN.transectsOf(code);
+        var out = !!(chosen && on.length && on.indexOf(chosen) < 0);
         var els = [m.getElement(), m.getTooltip() && m.getTooltip().getElement()];
         els.forEach(function (el) {
           if (!el) return;
