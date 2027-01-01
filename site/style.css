@@ -156,7 +156,7 @@ h1 {
 .plot-label.is-hi { font-weight: 700; }
 .kn-marker svg { transition: transform 0.12s, opacity 0.12s; transform-origin: 50% 50%; }
 .kn-marker.is-hi svg { transform: scale(1.45); }
-.kn-marker.is-dim, .leaflet-tooltip.kn-label.is-dim { opacity: 0.3; }
+.kn-marker.is-dim, .leaflet-tooltip.kn-label.is-dim { opacity: 0.4; }
 .kn-marker.is-out, .leaflet-tooltip.kn-label.is-out { opacity: 0.22; }
 .leaflet-tooltip.kn-label.is-hi { font-weight: 800; }
 .leaflet-tooltip.kn-transect { padding: 0; border: 0; background: none; box-shadow: none; color: #4b5563; font-size: 11px; font-style: italic; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }

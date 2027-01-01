@@ -92,15 +92,15 @@
 
   // The hover: a vertical line (uPlot's cursor) and a small box with the time and the
   // value at every location.
-  function tooltipPlugin(spec, box) {
+  function tooltipPlugin(spec, box, link) {
     var tip = document.createElement('div');
     tip.className = 'plot-tip';
     tip.hidden = true;
     box.appendChild(tip);
-    var last = -1;
+    var last = '';
 
     function render(u, idx) {
-      var rows = KN.tooltipRows(spec, idx);
+      var rows = KN.tooltipRows(spec, idx, KN.visibleCodes(spec, link.transect.get()));
       var html = '<div class="plot-tip-time"></div>';
       tip.innerHTML = html;
       tip.firstChild.textContent = formatTime(spec.data[0][idx]);
@@ -124,10 +124,11 @@
     return { hooks: {
       setCursor: function (u) {
         var left = u.cursor.left;
-        if (left == null || left < 0) { tip.hidden = true; last = -1; return; }
+        if (left == null || left < 0) { tip.hidden = true; last = ''; return; }
         var idx = KN.nearestIndex(spec.data[0], u.posToVal(left, 'x'));
         if (idx == null) { tip.hidden = true; return; }
-        if (idx !== last) { render(u, idx); last = idx; }
+        var key = idx + '|' + link.transect.get();
+        if (key !== last) { render(u, idx); last = key; }
         tip.hidden = false;
         // beside the cursor, flipped to the other side near the right edge, kept inside the box
         var w = tip.offsetWidth, h = tip.offsetHeight;
@@ -162,14 +163,48 @@
     });
   }
 
+  // The transect chips: All, A, B, C. They do what clicking a transect line on the map
+  // does, so the filter also works by keyboard and on a touch screen.
+  function buildTransects(host, meta, link) {
+    host.innerHTML = '';
+    host.setAttribute('role', 'group');
+    host.setAttribute('aria-label', 'Show one transect');
+    var title = document.createElement('span');
+    title.className = 'transects-title';
+    title.textContent = 'Transect';
+    host.appendChild(title);
+    var chips = [{ id: null, label: 'All' }].concat(KN.transectIds(meta).map(function (id) { return { id: id, label: id }; }))
+      .map(function (c) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'preset';
+        b.textContent = c.label;
+        b.title = c.id ? 'Show only transect ' + c.id : 'Show every piezometer';
+        b.setAttribute('aria-label', b.title);
+        b.addEventListener('click', function () { link.transect.set(c.id); });
+        host.appendChild(b);
+        return { id: c.id, el: b };
+      });
+    function sync(id) {
+      chips.forEach(function (c) { c.el.setAttribute('aria-pressed', c.id === id ? 'true' : 'false'); });
+    }
+    link.transect.subscribe(sync);
+    sync(link.transect.get());
+  }
+
+  var LABEL_GAP = 13;                           // least spacing between end-of-line labels, px
+  var LABEL_SPACE = 62;                         // room kept right of the plot for the labels, px
+
   function draw(kind, meta, extract) {
     var panel = document.getElementById('panel-' + kind);
     var box = panel.querySelector('.plot-canvas');
     var host = document.querySelector('.presets[data-for="' + kind + '"]');
-    var spec, win;
+    var chipHost = document.querySelector('.transects[data-for="' + kind + '"]');
+    var spec, win, link;
     try {
       spec = KN.plotSpec(meta, extract, kind);
       win = KN.windowRange(meta, kind, 'default');
+      link = KN.shared(meta);
     } catch (e) {
       if (window.console && console.error) console.error('plot not drawn:', kind, e && e.message);
       message(box, 'This plot could not be shown.');
@@ -177,20 +212,108 @@
     }
     box.innerHTML = '';
     var order = paintOrder(spec);
+    var uIndex = {}, codeAt = {}, baseWidth = {}, labels = {}, applying = false;
+    order.forEach(function (i, n) { uIndex[spec.series[i].code] = n + 1; codeAt[n + 1] = spec.series[i].code; });
+    spec.series.forEach(function (s) { baseWidth[s.code] = s.width; });
 
-    var u = new uPlot({
+    // one label per line, at the end of the line (R16); positions are set in layoutLabels
+    spec.series.forEach(function (s) {
+      var el = document.createElement('div');
+      el.className = 'plot-label';
+      el.hidden = true;
+      var dot = document.createElement('i');
+      dot.style.background = s.color;
+      var txt = document.createElement('span');
+      txt.textContent = s.code === 'lake_level' ? s.label : s.code;
+      el.appendChild(dot); el.appendChild(txt);
+      el.addEventListener('mouseenter', function () { link.highlight.set(s.code); });
+      el.addEventListener('mouseleave', function () { link.highlight.clear(); });
+      box.appendChild(el);
+      labels[s.code] = el;
+    });
+
+    var u;
+    // place each visible line's label beside the end of the line, nudged apart
+    function layoutLabels() {
+      if (!u || !u.bbox) return;
+      var dpr = window.devicePixelRatio || 1;
+      var top = u.bbox.top / dpr, h = u.bbox.height / dpr;
+      // past the right-hand (Rumsey) axis and its title, when the plot has one
+      var axisW = spec.axes.right ? 78 : 0;          // its tick numbers (54) and title (18), and a gap
+      var x = u.bbox.left / dpr + u.bbox.width / dpr + axisW + 6;
+      var visible = KN.visibleCodes(spec, link.transect.get());
+      var reads = KN.endReadings(spec, u.scales.x.max).filter(function (r) { return visible.indexOf(r.code) >= 0; });
+      var ys = reads.map(function (r) {
+        var y = u.valToPos(r.value, 'y');
+        return (y >= -2 && y <= h + 2) ? y : null;
+      });
+      var placed = KN.nudgeLabels(ys, LABEL_GAP, 6, Math.max(6, h - 6));
+      var shown = {};
+      reads.forEach(function (r, n) {
+        if (placed[n] === null) return;
+        var el = labels[r.code];
+        el.hidden = false;
+        el.style.transform = 'translate(' + x + 'px,' + (top + placed[n] - 5) + 'px)';
+        shown[r.code] = true;
+      });
+      Object.keys(labels).forEach(function (c) { if (!shown[c]) labels[c].hidden = true; });
+    }
+
+    // the line under the cursor (or under the mouse on a label) becomes the page's
+    // highlighted location, and the reverse (R14)
+    var linkPlugin = { hooks: {
+      draw: function () { layoutLabels(); },
+      setSeries: function (uu, i, o) {
+        if (applying || !o || !o.focus) return;
+        link.highlight.set(i == null ? null : (codeAt[i] || null));
+      }
+    } };
+
+    u = new uPlot({
       width: Math.max(box.clientWidth, 100),
       height: Math.max(box.clientHeight, 100),
       tzDate: tzDate,
       legend: { show: false },
-      cursor: { y: false, drag: { x: false, y: false }, points: { size: 7 } },
+      cursor: { y: false, drag: { x: false, y: false }, points: { size: 7 }, focus: { prox: 24 } },
+      focus: { alpha: 0.3 },
       select: { show: false },
-      padding: [10, 10, 0, 0],
+      padding: [10, LABEL_SPACE + (spec.axes.right ? 24 : 0), 0, 0],
       scales: scaleOptions(meta, spec, win),
       axes: axisOptions(meta, spec),
       series: seriesOptions(spec, order),
-      plugins: [tooltipPlugin(spec, box)]
+      plugins: [tooltipPlugin(spec, box, link), linkPlugin]
     }, [spec.data[0]].concat(order.map(function (i) { return spec.draw[i + 1]; })), box);
+
+    u.over.addEventListener('mouseleave', function () { link.highlight.clear(); });
+
+    function applyHighlight(code) {
+      applying = true;
+      try {
+        spec.series.forEach(function (s) {
+          u.series[uIndex[s.code]].width = baseWidth[s.code] + (s.code === code ? 1.5 : 0);
+        });
+        u.setSeries(code && uIndex[code] ? uIndex[code] : null, { focus: true });
+      } finally { applying = false; }
+      var mine = !!(code && uIndex[code]);
+      spec.series.forEach(function (s) {
+        var el = labels[s.code];
+        var st = mine ? KN.highlightState(code, s.code) : 'normal';
+        el.classList.toggle('is-hi', st === 'highlight');
+        el.classList.toggle('is-dim', st === 'dim');
+      });
+    }
+    link.highlight.subscribe(applyHighlight);
+
+    // the transect filter only applies to the groundwater plot; the stage gages stay as they are
+    if (kind === 'groundwater') {
+      link.transect.subscribe(function () {
+        var visible = KN.visibleCodes(spec, link.transect.get());
+        if (link.highlight.get() && visible.indexOf(link.highlight.get()) < 0) link.highlight.clear();
+        spec.series.forEach(function (s) { u.setSeries(uIndex[s.code], { show: visible.indexOf(s.code) >= 0 }); });
+        layoutLabels();
+      });
+      if (chipHost) buildTransects(chipHost, meta, link);
+    }
 
     function fit() {
       var w = box.clientWidth, h = box.clientHeight;
