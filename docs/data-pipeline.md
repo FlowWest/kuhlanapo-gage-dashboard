@@ -218,3 +218,14 @@ Before the first workflow run, `data-latest` is created once from the three raw 
 `data` branch: `gage_data.rds`, `usgs_lake_level_11450000.rds` and `precip_ts.rds`. The cleaned
 file does not exist yet; the first run creates it (`first_run`). This is done by the
 repository owner, or with the owner's approval, and is not part of the publish script's tests.
+
+## The public page (GitHub Pages)
+
+After every run of `update-data.yml`, two more jobs publish the static page (`site/`):
+
+1. **`site`** builds the folder: `scripts/build_site.R` downloads `gage_cleaned.rds` from the `data-latest` release (or the run's prefix), `pipeline/site_build.R` copies the page files and writes the extracts into `_site/data/`, and the folder is uploaded as the Pages artifact. It has no secrets and no write access. The extracts are generated on every run and never committed (`site/data/` and `_site/` are git-ignored). It runs even when the update job ends red for a stale source (the good data is already published, and each plot says how old its data is), and not when the gate skipped the run.
+2. **`pages`** deploys the artifact in the `github-pages` environment. It is the only job with `pages: write` and `id-token: write`, it runs no repository code, and a run with a scratch `release_prefix` never goes public.
+
+If the build fails, nothing is deployed and the page already live stays as it is; read the `site` job's log. The page is at `https://flowwest.github.io/kuhlanapo-gage-dashboard/` (`index.html`, `stage.html`, `piezo.html`). Deploys only happen from the default branch, so the workflow has to be on `main` for the page to update.
+
+To try the build locally: `SITE_OUT_DIR=_site Rscript scripts/build_site.R` (downloads the real `data-latest`; set `CLEANED_PATH` to use a local file). `Rscript scripts/preview_site.R` builds and serves `site/` with the extracts instead.

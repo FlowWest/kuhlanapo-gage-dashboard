@@ -86,24 +86,44 @@ job_block <- function(name) {
   m
 }
 
-test_that("a pages job deploys after the update job, in the github-pages environment", {
-  j <- job_block("pages")
-  expect_match(j, "needs: \\[gate, update\\]")
-  expect_match(j, "environment:\\s*\n\\s+name: github-pages")
+# Two jobs: `site` builds and uploads the folder (no secrets, no environment, so it can be
+# proven from any branch) and `pages` deploys it (the only job with Pages permissions).
+test_that("a site job builds after the update job and uploads the folder as the Pages artifact", {
+  j <- job_block("site")
+  expect_match(j, "needs: [gate, update]", fixed = TRUE)
   expect_match(j, "needs.gate.outputs.run == 'true'", fixed = TRUE)
-  expect_match(j, "actions/upload-pages-artifact@")
-  expect_match(j, "actions/deploy-pages@")
   expect_match(j, "scripts/build_site.R", fixed = TRUE)
+  expect_match(j, "actions/upload-pages-artifact@")
+  expect_match(j, "path: _site", fixed = TRUE)
 })
 
-test_that("it deploys even when the update job ends red (a stale source), but not when the gate skipped the run", {
-  j <- job_block("pages")
+test_that("the site job builds even when the update job ends red (a stale source), but not when the gate skipped the run", {
+  j <- job_block("site")
   expect_match(j, "!cancelled()", fixed = TRUE)
   expect_match(j, "needs.update.result != 'skipped'", fixed = TRUE)
 })
 
-test_that("only the pages job can write to Pages, and it has no data secrets or write access to the repo", {
-  expect_match(wf, "permissions:\n  contents: read\n", fixed = TRUE)          # the top-level default
+test_that("the site job reads the real release, has no secrets, no environment and no write access, and never commits", {
+  j <- job_block("site")
+  expect_match(j, "releases/download/${{ env.PREFIX }}-latest", fixed = TRUE)
+  expect_false(grepl("secrets\\.", j))
+  expect_false(grepl("\n    environment:", j))
+  expect_false(grepl("permissions:", j))                       # inherits contents: read
+  expect_false(grepl("git (add|commit|push)", j))
+})
+
+test_that("a pages job deploys the artifact in the github-pages environment, only for the real data", {
+  j <- job_block("pages")
+  expect_match(j, "needs: [gate, site]", fixed = TRUE)
+  expect_match(j, "needs.site.result == 'success'", fixed = TRUE)
+  expect_match(j, "(inputs.release_prefix || 'data') == 'data'", fixed = TRUE)   # a scratch run is never public
+  expect_match(j, "environment:\n      name: github-pages", fixed = FALSE)
+  expect_match(j, "actions/deploy-pages@")
+  expect_false(grepl("actions/checkout", j, fixed = TRUE))      # it runs no repository code
+})
+
+test_that("only the pages job can write to Pages, and nothing has write access to the repository but the update job", {
+  expect_match(wf, "permissions:\n  contents: read\n", fixed = FALSE)          # the top-level default
   expect_equal(lengths(regmatches(wf, gregexpr("pages: write", wf, fixed = TRUE))), 1)
   expect_equal(lengths(regmatches(wf, gregexpr("id-token: write", wf, fixed = TRUE))), 1)
   j <- job_block("pages")
@@ -111,14 +131,7 @@ test_that("only the pages job can write to Pages, and it has no data secrets or 
   expect_match(j, "id-token: write", fixed = TRUE)
   expect_false(grepl("contents: write", j, fixed = TRUE))
   expect_false(grepl("secrets\\.", j))
-  expect_false(grepl("environment: (hydrovu|earthdata)", j))
-})
-
-test_that("the pages job reads the real release, generates into _site and never commits", {
-  j <- job_block("pages")
-  expect_match(j, "releases/download/${{ env.PREFIX }}-latest", fixed = TRUE)
-  expect_match(j, "path: _site", fixed = TRUE)
-  expect_false(grepl("git (add|commit|push)", j))
+  expect_equal(lengths(regmatches(wf, gregexpr("contents: write", wf, fixed = TRUE))), 1)   # the update job
 })
 
 test_that("every action in the workflow is pinned by commit SHA", {
@@ -127,7 +140,3 @@ test_that("every action in the workflow is pinned by commit SHA", {
   expect_true(all(grepl("@[0-9a-f]{40}( |$)", uses)), info = paste(uses[!grepl("@[0-9a-f]{40}( |$)", uses)], collapse = "; "))
 })
 
-test_that("a scratch run (release_prefix other than data) does not deploy to the public page", {
-  j <- job_block("pages")
-  expect_match(j, "inputs.release_prefix", fixed = TRUE)
-})

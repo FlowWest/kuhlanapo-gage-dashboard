@@ -150,6 +150,8 @@ Branch: `t19-pages-deploy`. Depends on: T12, T18. Requirements: R18, R22, R32.
 
 Scope: generate the extracts into the Pages artifact on each run (never committed); enable GitHub Pages; confirm the HTTPS URL and that the deploy reaches visitors within about 10 minutes.
 
+Built as two jobs after `update` (a `site` job that builds and uploads, with no secrets, and a `pages` job that deploys) so the build can be proven from a branch. The live deploy can only be confirmed once the workflow is on `main` (schedules and the `github-pages` environment use the default branch).
+
 ## T20: Shiny app reads the cleaned dataset (dev app first)
 Branch: `t20-shiny-cleaned-data`. Depends on: T07, T10. Requirements: R26, R27.
 
