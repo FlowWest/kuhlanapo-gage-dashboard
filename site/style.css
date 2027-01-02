@@ -1,0 +1,335 @@
+/* Layouts for the three pages. The page fills its embed box (Wix fixes the iframe
+   height, so nothing here depends on the content's own height), and adapts to width:
+   - combined: one square map with both plots; the controls and map on the left, the
+     two plots stacked on the right; one column when narrow.
+   - single (stage, piezo): the first row has the controls on the left and a square
+     key map on the right, the plot full width below; the controls stack above the
+     map when narrow. */
+
+:root {
+  --ink: #1f2933;
+  --muted: #5f6b76;
+  --line: #d9dee3;
+  --gap: 8px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: var(--ink);
+  background: #fff;
+}
+
+main {
+  position: relative;
+  display: grid;
+  height: 100%;
+  min-height: 0;
+  padding: var(--gap);
+  gap: var(--gap);
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.1rem;
+  line-height: 1.25;
+}
+
+.panel {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  overflow: hidden;
+}
+
+#panel-controls { padding: 10px 12px; }
+
+.map-canvas, .plot-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+/* map markers and their code labels */
+.kn-marker { background: none; border: 0; }
+.leaflet-tooltip.kn-label {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
+}
+.leaflet-tooltip.kn-label::before { display: none; }
+.leaflet-container { font: inherit; background: #eef1f4; }
+.leaflet-control-attribution { font-size: 9px; padding: 0 4px; }
+
+/* plot panels in the combined page have a header (title and window buttons) above the plot */
+.panel.has-head {
+  display: flex;
+  flex-direction: column;
+}
+.panel.has-head .plot-canvas {
+  position: relative;
+  inset: auto;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.plot-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 6px 10px 0;
+}
+.plot-head h2 { margin: 0; font-size: 0.95rem; }
+
+/* window buttons */
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+}
+.plot-head .presets { margin-top: 0; }
+.preset {
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.preset:hover { border-color: var(--muted); }
+.preset:focus-visible { outline: 2px solid #2b6cb0; outline-offset: 1px; }
+.preset[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+
+/* transect chips (All, A, B, C) beside the window buttons, and the same look for both */
+.transects {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+.plot-head .transects { margin-top: 0; }
+.transects:empty { display: none; }
+.transects .transects-title { font-size: 12px; color: var(--muted); margin-right: 2px; }
+
+/* the words: captions, "data through" and the dashboard link */
+body[data-layout="single"] #panel-controls { overflow: auto; }
+.panel.notes {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 6px 12px;
+}
+.note p { margin: 0 0 3px; }
+.note-caption { font-size: 12.5px; line-height: 1.35; color: var(--ink); }
+.note-through { font-size: 12px; font-weight: 600; color: var(--muted); }
+.panel.notes .note + .note { margin-top: 6px; }
+.note:empty { display: none; }
+#panel-controls .note { margin-top: 8px; }
+.dashboard-link { margin: 6px 0 2px; font-size: 13px; }
+.dashboard-link a { color: #1d4ed8; }
+.dashboard-link a::after { content: " \2197"; }
+
+/* end-of-line labels beside each plot line, and linking between map and plot */
+.plot-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  color: var(--ink);
+  cursor: default;
+  transition: opacity 0.12s;
+}
+.plot-label[hidden] { display: none; }
+.plot-label i { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.25); }
+.plot-label.is-dim { opacity: 0.3; }
+.plot-label.is-hi { font-weight: 700; }
+.kn-marker svg { transition: transform 0.12s, opacity 0.12s; transform-origin: 50% 50%; }
+.kn-marker.is-hi svg { transform: scale(1.45); }
+.kn-marker.is-dim, .leaflet-tooltip.kn-label.is-dim { opacity: 0.4; }
+.kn-marker.is-out, .leaflet-tooltip.kn-label.is-out { opacity: 0.22; }
+.leaflet-tooltip.kn-label.is-hi { font-weight: 800; }
+.leaflet-tooltip.kn-transect { padding: 0; border: 0; background: none; box-shadow: none; color: #4b5563; font-size: 11px; font-style: italic; text-shadow: 0 0 3px #fff, 0 0 3px #fff; }
+.leaflet-tooltip.kn-transect::before { display: none; }
+.leaflet-interactive.kn-transect-hit { cursor: pointer; }
+
+/* the hover box over a plot */
+.plot-canvas { overflow: hidden; }
+.plot-tip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 10;
+  min-width: 150px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+  font-size: 11px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+.plot-tip[hidden] { display: none; }
+.plot-tip-time { margin-bottom: 3px; font-weight: 600; }
+.plot-tip-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.plot-tip-swatch { flex: none; width: 10px; height: 3px; border-radius: 1px; }
+.plot-tip-name { flex: 1; color: var(--muted); }
+.plot-tip-value { font-variant-numeric: tabular-nums; }
+
+.placeholder {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  margin: 0;
+  color: var(--muted);
+}
+
+/* ---- loading and error states ---- */
+
+/* loading: a small note at the bottom while the panels are dimmed */
+#status {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  margin: 0;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--muted);
+  white-space: nowrap;
+}
+#status[hidden] { display: none; }
+
+body[data-state="loading"] .panel { opacity: 0.55; }
+
+/* error: the plots and map are replaced by the one short message (R20) */
+/* (the html prefix and [data-layout] keep these above the layout rules, narrow ones included) */
+html body[data-state="error"][data-layout] main > .side,
+html body[data-state="error"][data-layout] main > .plots { display: none; }
+html body[data-state="error"][data-layout] main {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  text-align: center;
+}
+html body[data-state="error"][data-layout] #status {
+  position: static;
+  transform: none;
+  max-width: 32em;
+  padding: 0;
+  border: 0;
+  font-size: 1.1rem;
+  white-space: normal;
+  color: var(--ink);
+}
+
+/* ---- combined: controls and map on the left, plots stacked on the right ---- */
+
+body[data-layout="combined"] main {
+  grid-template-columns: minmax(260px, 40%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+body[data-layout="combined"] .side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  min-height: 0;
+}
+body[data-layout="combined"] #panel-map {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  flex: none;
+}
+body[data-layout="combined"] .plots {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: var(--gap);
+  min-height: 0;
+}
+
+/* ---- single: controls left, key map right, plot below ---- */
+
+body[data-layout="single"] main {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+body[data-layout="single"] .side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--gap);
+}
+body[data-layout="single"] #panel-map {
+  height: clamp(200px, 42vh, 340px);
+  aspect-ratio: 1 / 1;
+}
+body[data-layout="single"] .plots {
+  display: grid;
+  min-height: 0;
+}
+body[data-layout="single"] .plots .panel { min-height: 180px; }
+
+/* ---- narrow: one column ---- */
+
+/* On a narrow screen everything stacks and the page scrolls (inside the embed) rather
+   than squeezing the plots into whatever height is left under the map: the map is
+   capped, and each plot keeps a height it can be read at. */
+@media (max-width: 640px) {
+  main {
+    height: auto;
+    min-height: 100%;
+  }
+  body[data-layout="combined"] main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+  }
+  body[data-layout="combined"] #panel-map {
+    width: min(100%, 420px);
+    margin-inline: auto;
+  }
+  body[data-layout="combined"] .plots {
+    grid-template-rows: repeat(2, 340px);
+  }
+
+  body[data-layout="single"] main {
+    grid-template-rows: auto minmax(340px, 1fr);
+  }
+  body[data-layout="single"] .side {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  body[data-layout="single"] #panel-map {
+    width: min(100%, 420px);
+    height: auto;
+    margin-inline: auto;
+  }
+}

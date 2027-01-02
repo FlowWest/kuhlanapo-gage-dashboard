@@ -5,3 +5,13 @@ rsconnect
 .cache
 .Renviron
 .RData
+tests
+.gitleaks.toml
+.pre-commit-config.yaml
+proposals
+docs
+publish
+run
+CLAUDE.md
+site
+_site

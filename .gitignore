@@ -4,3 +4,7 @@
 .Ruserdata
 .Renviron
 .cache/
+publish/
+run/
+site/data/
+_site/

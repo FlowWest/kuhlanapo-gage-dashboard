@@ -1,0 +1,8 @@
+# Secret scanning config, used by the pre-commit hook and by CI.
+# Starts from gitleaks' default rules; add narrow allowlist entries below only
+# for confirmed false positives (state the reason).
+
+title = "kuhlanapo-gage-dashboard gitleaks config"
+
+[extend]
+useDefault = true

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://server.arcgisonline.com; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+  <title>KuhlaʼNapo: streamgages and groundwater</title>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="vendor/uplot/uPlot.min.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="vendor/leaflet/leaflet.js" defer></script>
+  <script src="vendor/uplot/uPlot.iife.min.js" defer></script>
+  <script src="data.js" defer></script>
+  <script src="mapdata.js" defer></script>
+  <script src="map.js" defer></script>
+  <script src="plotdata.js" defer></script>
+  <script src="linking.js" defer></script>
+  <script src="notedata.js" defer></script>
+  <script src="notes.js" defer></script>
+  <script src="plots.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<!-- Combined layout: one shared map with both plots. The panels this file declares
+     are all it differs in; stage.html and piezo.html are the two-embed layout. -->
+<body data-page="index" data-layout="combined" data-panels="map streamgages groundwater" data-map-layers="gages piezometers" data-state="loading">
+  <main>
+    <noscript>This page needs JavaScript to show the map and plots.</noscript>
+    <p id="status" role="status">Loading the latest data…</p>
+    <div class="side">
+      <section id="panel-controls" class="panel" aria-label="About this view">
+        <h1>KuhlaʼNapo water monitoring</h1>
+      </section>
+      <section id="panel-map" class="panel" aria-label="Map of the monitoring locations">
+        <div id="map" class="map-canvas"><p class="placeholder">Map</p></div>
+      </section>
+      <section id="panel-notes" class="panel notes" aria-label="About the plots">
+        <div class="note" data-for="streamgages"></div>
+        <div class="note" data-for="groundwater"></div>
+        <p class="dashboard-link"><a href="https://flowwest.shinyapps.io/kuhlanapo-gage-dashboard/" target="_blank" rel="noopener">Open the full dashboard</a></p>
+      </section>
+    </div>
+    <div class="plots">
+      <section id="panel-streamgages" class="panel has-head" aria-label="Streamgages: water depth">
+        <header class="plot-head">
+          <h2>Streamgages</h2>
+          <div class="presets" data-for="streamgages"></div>
+        </header>
+        <div class="plot-canvas"><p class="placeholder">Streamgages</p></div>
+      </section>
+      <section id="panel-groundwater" class="panel has-head" aria-label="Groundwater elevation and Clear Lake level">
+        <header class="plot-head">
+          <h2>Groundwater</h2>
+          <div class="presets" data-for="groundwater"></div>
+          <div class="transects" data-for="groundwater"></div>
+        </header>
+        <div class="plot-canvas"><p class="placeholder">Groundwater</p></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
